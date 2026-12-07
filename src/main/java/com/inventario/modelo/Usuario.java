@@ -49,4 +49,6 @@ public class Usuario {
     }
 
     public boolean puedeGestionarUsuarios(){ return esAdmin(); }
+
+    public boolean puedeHacerCopiasDeSeguridad(){ return esAdmin(); }
 }

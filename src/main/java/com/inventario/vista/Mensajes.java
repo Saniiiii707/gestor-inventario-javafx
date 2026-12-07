@@ -2,8 +2,12 @@ package com.inventario.vista;
 
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 public class Mensajes {
+
+    private static final Logger LOG = Logger.getLogger(Mensajes.class.getName());
 
     public static void mostrar(Alert.AlertType tipo, String mensaje) {
         Alert alerta = new Alert(tipo, mensaje);
@@ -28,9 +32,13 @@ public class Mensajes {
                 return "No se puede completar: hay otros datos que dependen de este registro.";
             }
             if (detalle.contains("CHECK")) {
+                // Las validaciones del modelo deberían atraparlo antes: si llega aquí, es un error del programa
+                LOG.log(Level.WARNING, "Restricción CHECK violada", ex);
                 return "Algún valor no cumple las reglas de la base de datos.";
             }
         }
+        // UNIQUE y FOREIGN KEY son situaciones normales de uso; esto otro no se esperaba
+        LOG.log(Level.SEVERE, "Error inesperado", ex);
         return "Ocurrió un error: " + detalle;
     }
 

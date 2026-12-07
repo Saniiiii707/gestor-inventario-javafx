@@ -8,6 +8,7 @@ import com.inventario.controlador.MovimientosController;
 import com.inventario.controlador.ProductosController;
 import com.inventario.controlador.ProveedoresController;
 import com.inventario.controlador.UsuariosController;
+import com.inventario.dao.CopiasSeguridad;
 import com.inventario.dao.Database;
 import com.inventario.dao.UsuarioDAO;
 import com.inventario.modelo.Usuario;
@@ -19,11 +20,22 @@ import com.inventario.vista.Mensajes;
 import com.inventario.vista.MovimientosView;
 import com.inventario.vista.ProductosView;
 import com.inventario.vista.ProveedoresView;
+import com.inventario.util.Registro;
+import com.inventario.util.RutasApp;
 import com.inventario.vista.UsuariosView;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.sql.SQLException;
+import java.time.LocalDateTime;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javafx.application.Application;
+import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tab;
@@ -32,16 +44,22 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 
 public class App extends Application {
+
+    private static final Logger LOG = Logger.getLogger(App.class.getName());
 
     private Stage stage; // una sola ventana: se cambia su contenido (escena) según la etapa
 
     @Override
     public void start(Stage stage) {
         this.stage = stage;
-        Database.inicializar();
+        if (!prepararDatos()) {
+            Platform.exit();
+            return;
+        }
         stage.setTitle("Gestor de inventario");
 
         // Primera vez: crear el administrador. Si no, iniciar sesión.
@@ -51,6 +69,81 @@ public class App extends Application {
             mostrarLogin();
         }
         stage.show();
+    }
+
+    // Ubica la base en la carpeta privada del usuario, arranca el registro de errores, trae la base
+    // vieja si hace falta, hace la copia automática y recién después crea o migra las tablas.
+    // Devuelve false si la app no puede seguir.
+    private boolean prepararDatos() {
+        Path carpeta = RutasApp.carpetaDatos();
+        try {
+            RutasApp.crearCarpetaPrivada(carpeta);
+        } catch (IOException | RuntimeException e) {
+            Mensajes.mostrar(Alert.AlertType.ERROR, "No se pudo crear la carpeta de datos " + carpeta + ": " + e.getMessage());
+            return false;
+        }
+        Registro.iniciar(carpeta.resolve("logs"));
+        Path base = carpeta.resolve("inventario.db");
+        Database.configurar(base);
+
+        // Si esto falla no se sigue: arrancar con una base vacía haría que la vieja no se copie nunca
+        Path antigua = Path.of("inventario.db").toAbsolutePath();
+        try {
+            if (CopiasSeguridad.migrarSiHaceFalta(antigua, base)) {
+                Mensajes.mostrar(Alert.AlertType.INFORMATION, "Los datos ahora se guardan en:\n" + base
+                        + "\n\nSe copió la base que estaba en:\n" + antigua + "\nEse archivo quedó sin cambios.");
+            }
+        } catch (IOException | SQLException | RuntimeException e) {
+            LOG.log(Level.SEVERE, "No se pudo copiar la base desde " + antigua, e);
+            Mensajes.mostrar(Alert.AlertType.ERROR, "No se pudo copiar la base de datos desde " + antigua
+                    + ". La aplicación se cerrará para no empezar con una base vacía.");
+            return false;
+        }
+
+        // Sin copia automática la app puede seguir, pero se avisa
+        try {
+            CopiasSeguridad.copiaAutomatica(base, carpeta.resolve("copias"));
+        } catch (IOException | SQLException | RuntimeException e) {
+            LOG.log(Level.WARNING, "No se pudo crear la copia automática", e);
+            Mensajes.mostrar(Alert.AlertType.WARNING, "No se pudo crear la copia de seguridad automática. "
+                    + "La aplicación seguirá funcionando; el detalle quedó en el registro de errores.");
+        }
+
+        try {
+            Database.inicializar();
+            RutasApp.soloDueno(base);
+        } catch (IOException | RuntimeException e) {
+            LOG.log(Level.SEVERE, "No se pudo preparar la base de datos", e);
+            Mensajes.mostrar(Alert.AlertType.ERROR, "No se pudo abrir la base de datos: " + e.getMessage());
+            return false;
+        }
+        return true;
+    }
+
+    // Solo ADMIN: guarda una copia de la base donde elija (por ejemplo, un pendrive)
+    private void guardarCopiaDeSeguridad() {
+        FileChooser selector = new FileChooser();
+        selector.setTitle("Guardar copia de seguridad");
+        selector.setInitialFileName("inventario-copia-" + LocalDateTime.now().format(CopiasSeguridad.SELLO) + ".db");
+        selector.getExtensionFilters().add(new FileChooser.ExtensionFilter("Base de datos SQLite (*.db)", "*.db"));
+        File elegido = selector.showSaveDialog(stage);
+        if (elegido == null) {
+            return;
+        }
+
+        Path destino = elegido.toPath().toAbsolutePath().normalize();
+        if (destino.equals(Database.getArchivo().normalize())) {
+            Mensajes.mostrar(Alert.AlertType.WARNING, "Ese es el archivo de la base en uso. Elige otro lugar o nombre.");
+            return;
+        }
+        try {
+            CopiasSeguridad.copiar(Database.getArchivo(), destino);
+            LOG.info("Copia de seguridad manual guardada en " + destino);
+            Mensajes.mostrar(Alert.AlertType.INFORMATION, "Copia guardada en:\n" + destino);
+        } catch (IOException | SQLException | RuntimeException e) {
+            LOG.log(Level.SEVERE, "No se pudo guardar la copia manual en " + destino, e);
+            Mensajes.mostrar(Alert.AlertType.ERROR, "No se pudo guardar la copia: " + e.getMessage());
+        }
     }
 
     private void mostrarConfiguracionInicial() {
@@ -162,7 +255,13 @@ public class App extends Application {
             }
         });
 
-        HBox barra = new HBox(10, lblSesion, espacio, btnCambiar, btnCerrar);
+        HBox barra = new HBox(10, lblSesion, espacio);
+        if (usuario.puedeHacerCopiasDeSeguridad()) {
+            Button btnCopia = new Button("Copia de seguridad");
+            btnCopia.setOnAction(e -> guardarCopiaDeSeguridad());
+            barra.getChildren().add(btnCopia);
+        }
+        barra.getChildren().addAll(btnCambiar, btnCerrar);
         barra.setAlignment(Pos.CENTER_LEFT);
         barra.setPadding(new Insets(8, 15, 8, 15));
         barra.setStyle("-fx-border-color: #d0d0d0; -fx-border-width: 0 0 1 0;");   // línea debajo

@@ -1,6 +1,7 @@
 package com.inventario.dao;
 
 import com.inventario.util.Validaciones;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -10,15 +11,38 @@ import java.sql.Statement;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Logger;
 
 public class Database{
+    private static final Logger LOG = Logger.getLogger(Database.class.getName());
+
     // SQLite no sobrescribe lo que borra o reemplaza: los bytes viejos (por ejemplo, hashes de
     // contraseñas anteriores) quedan en el archivo hasta que se reutiliza ese espacio.
     // secure_delete los sobrescribe con ceros. Se configura por conexión, como foreign_keys.
-    private static final String URL = "jdbc:sqlite:inventario.db?foreign_keys=on&secure_delete=on";
+    private static final String OPCIONES = "?foreign_keys=on&secure_delete=on";
+
+    private static Path archivo;
+    private static String url;
+
+    // Se llama una vez al iniciar, antes de cualquier consulta (ver App). Las pruebas pueden
+    // apuntarla a una base temporal.
+    public static void configurar(Path archivoBase){
+        archivo = archivoBase.toAbsolutePath();
+        url = "jdbc:sqlite:" + archivo + OPCIONES;
+    }
+
+    public static Path getArchivo(){
+        if (archivo == null){
+            throw new IllegalStateException("La base de datos no está configurada.");
+        }
+        return archivo;
+    }
 
     public static Connection getConnection() throws SQLException{
-        return DriverManager.getConnection(URL);
+        if (url == null){
+            throw new IllegalStateException("La base de datos no está configurada.");
+        }
+        return DriverManager.getConnection(url);
     }
 
     public static void inicializar(){
@@ -127,7 +151,7 @@ public class Database{
                 ps.setString(2, RegistroAccesoDAO.USUARIO_DESCONOCIDO);
                 ps.executeUpdate();
             }
-            System.out.println("Base de datos lista.");
+            LOG.info("Base de datos lista: " + archivo);
         }catch(SQLException e){
             throw new RuntimeException("Error al crear las tablas", e);
         }

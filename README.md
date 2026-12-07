@@ -71,6 +71,9 @@ WHERE stock_resultante - stock_anterior <>
 - **Cambio de la propia contraseña:** exige la contraseña actual.
 - **Borrado seguro:** SQLite sobrescribe con ceros lo que se borra o reemplaza (por ejemplo, hashes de contraseñas anteriores).
 - **El hash no sale de la capa de datos:** el modelo `Usuario` no lo contiene.
+- **Base en una carpeta privada:** la base se guarda en la carpeta de datos del usuario. En Linux esa carpeta queda con permisos `700` y la base con `600`, así que otras cuentas de la misma PC no pueden abrirla.
+- **Copias de seguridad:** se hace una copia automática al iniciar (se guardan las últimas 10) y el administrador puede guardar una copia donde quiera. Se usa `VACUUM INTO`, que produce una copia consistente aunque la base esté en uso.
+- **Registro de errores:** los errores inesperados quedan en un archivo con rotación, nunca con contraseñas.
 
 **Alcance (modelo de amenazas):** el login protege los flujos de la aplicación. Quien tenga acceso directo al archivo `inventario.db` puede leerlo o modificarlo con otras herramientas; protegerlo por completo requeriría una arquitectura cliente-servidor.
 
@@ -84,7 +87,25 @@ cd inventario-app
 mvn clean javafx:run
 ```
 
-La base de datos `inventario.db` se crea en la carpeta del proyecto. En la primera ejecución, la aplicación pide crear la cuenta de administrador.
+En la primera ejecución, la aplicación pide crear la cuenta de administrador.
+
+### Dónde se guardan los datos
+
+| Sistema | Carpeta |
+|---|---|
+| Linux | `~/.local/share/inventario-app/` (o `$XDG_DATA_HOME/inventario-app/`) |
+| Windows | `%APPDATA%\inventario-app\` |
+| macOS | `~/Library/Application Support/inventario-app/` |
+
+Dentro de esa carpeta:
+
+- `inventario.db`: la base de datos.
+- `copias/`: las copias automáticas, una por cada inicio. Se guardan las últimas 10.
+- `logs/`: el registro de errores (`inventario-0.log` es el más reciente; rota cada 1 MB y guarda hasta 5 archivos).
+
+Si existe un `inventario.db` en la carpeta desde donde se ejecuta la app (de versiones anteriores) y la carpeta de datos todavía no tiene base, se copia una sola vez. El archivo original no se modifica.
+
+**Restaurar una copia:** cerrar la aplicación, reemplazar `inventario.db` por la copia (renombrándola a `inventario.db`) y volver a abrirla. Antes conviene guardar aparte la base actual.
 
 ## Hoja de ruta
 
@@ -98,5 +119,6 @@ La base de datos `inventario.db` se crea en la carpeta del proyecto. En la prime
 - [x] Búsqueda y filtros
 - [x] Exportación a CSV (compatible con Excel)
 - [ ] Reportes en PDF
-- [ ] Pruebas con JUnit y registro de errores
+- [x] Registro de errores y copias de seguridad
+- [ ] Pruebas con JUnit
 - [ ] Instaladores para Linux y Windows

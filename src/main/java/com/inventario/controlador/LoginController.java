@@ -33,11 +33,11 @@ public class LoginController {
             if (encontrado.isPresent()) {
                 alIniciarSesion.accept(encontrado.get());
             } else {
-                // Mismo mensaje para todos los motivos: no revela si el usuario existe
+                // Mismo mensaje para todos los motivos: no revela si el usuario existe.
+                // Tampoco dice cuánto dura el bloqueo (eso va en el manual de usuario).
                 Mensajes.mostrar(Alert.AlertType.WARNING,
                         "Usuario o contraseña incorrectos.\n"
-                        + "Si fallaste varias veces seguidas, espera " + UsuarioDAO.MINUTOS_BLOQUEO
-                        + " minutos antes de volver a intentar.");
+                        + "Si fallaste varias veces seguidas, espera unos minutos antes de volver a intentar.");
                 vista.limpiarContrasena();
             }
         } catch (RuntimeException ex) {
