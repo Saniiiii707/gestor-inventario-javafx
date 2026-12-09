@@ -7,7 +7,7 @@ import com.inventario.modelo.Usuario;
 import com.inventario.vista.Mensajes;
 import javafx.scene.control.Alert;
 
-public class CategoriasController {
+public final class CategoriasController {
 
     private final CategoriaDAO dao = new CategoriaDAO();
     private final CategoriasView vista;

@@ -10,12 +10,11 @@ import javafx.scene.layout.Priority;
 
 // Campo de contraseña con un botón para mostrar u ocultar lo escrito.
 // Hay dos campos que comparten el mismo texto; solo cambia cuál se ve.
-public class CampoContrasena extends HBox {
+public final class CampoContrasena extends HBox {
 
     private final PasswordField oculto = new PasswordField();
     private final TextField visible = new TextField();
     private final ToggleButton btnMostrar = new ToggleButton("Mostrar");
-    private final boolean conBoton;
 
     public CampoContrasena(String textoGuia) {
         this(textoGuia, true);
@@ -23,7 +22,6 @@ public class CampoContrasena extends HBox {
 
     public CampoContrasena(String textoGuia, boolean conBoton) {
         super(5);
-        this.conBoton = conBoton;
         oculto.setPromptText(textoGuia);
         visible.setPromptText(textoGuia);
         visible.textProperty().bindBidirectional(oculto.textProperty()); // escribir en uno = escribir en el otro
@@ -44,8 +42,8 @@ public class CampoContrasena extends HBox {
 
         oculto.setMaxWidth(Double.MAX_VALUE);
         visible.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(oculto, Priority.ALWAYS);
-        HBox.setHgrow(visible, Priority.ALWAYS);
+        setHgrow(oculto, Priority.ALWAYS);
+        setHgrow(visible, Priority.ALWAYS);
         getChildren().addAll(oculto, visible);
         if (conBoton) {
             getChildren().add(btnMostrar);

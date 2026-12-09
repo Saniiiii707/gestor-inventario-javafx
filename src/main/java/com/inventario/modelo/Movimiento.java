@@ -1,6 +1,6 @@
 package com.inventario.modelo;
 
-public class Movimiento {
+public final class Movimiento {
 
     private static final int MAX_DESCRIPCION = 200;
     // Tope por movimiento: frena errores de tipeo con muchos ceros

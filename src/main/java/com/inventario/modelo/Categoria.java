@@ -1,7 +1,7 @@
 package com.inventario.modelo;
 import com.inventario.util.Validaciones;
 
-public class Categoria {
+public final class Categoria {
 
     private int id;
     private String nombre;

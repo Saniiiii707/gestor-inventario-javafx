@@ -11,7 +11,7 @@ import java.util.List;
 import javafx.scene.control.Alert;
 import com.inventario.modelo.Usuario;
 
-public class ProductosController {
+public final class ProductosController {
 
     private final ProductoDAO productoDAO = new ProductoDAO();
     private final CategoriaDAO categoriaDAO = new CategoriaDAO();

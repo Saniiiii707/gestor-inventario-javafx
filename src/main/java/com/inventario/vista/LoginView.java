@@ -7,7 +7,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.VBox;
 
-public class LoginView extends VBox {
+public final class LoginView extends VBox {
 
     private static final double ANCHO_FORMULARIO = 360;
 

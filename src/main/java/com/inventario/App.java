@@ -91,10 +91,13 @@ public class App extends Application {
         try {
             if (CopiasSeguridad.migrarSiHaceFalta(antigua, base)) {
                 Mensajes.mostrar(Alert.AlertType.INFORMATION, "Los datos ahora se guardan en:\n" + base
-                        + "\n\nSe copió la base que estaba en:\n" + antigua + "\nEse archivo quedó sin cambios.");
+                        + "\n\nSe copió la base que estaba en:\n" + antigua
+                        + "\nSu contenido quedó sin cambios."
+                        + "\n\nCuando compruebes que todo funciona bien, puedes borrarlo: tiene una copia"
+                        + " de tus datos, incluidas las contraseñas de los usuarios (guardadas como hash).");
             }
         } catch (IOException | SQLException | RuntimeException e) {
-            LOG.log(Level.SEVERE, "No se pudo copiar la base desde " + antigua, e);
+            LOG.log(Level.SEVERE, "No se pudo copiar la base desde " + Registro.limpiar(antigua), e);
             Mensajes.mostrar(Alert.AlertType.ERROR, "No se pudo copiar la base de datos desde " + antigua
                     + ". La aplicación se cerrará para no empezar con una base vacía.");
             return false;
@@ -114,7 +117,8 @@ public class App extends Application {
             RutasApp.soloDueno(base);
         } catch (IOException | RuntimeException e) {
             LOG.log(Level.SEVERE, "No se pudo preparar la base de datos", e);
-            Mensajes.mostrar(Alert.AlertType.ERROR, "No se pudo abrir la base de datos: " + e.getMessage());
+            Mensajes.mostrar(Alert.AlertType.ERROR,
+                    "No se pudo abrir la base de datos. El detalle quedó en el registro de errores.");
             return false;
         }
         return true;
@@ -138,11 +142,12 @@ public class App extends Application {
         }
         try {
             CopiasSeguridad.copiar(Database.getArchivo(), destino);
-            LOG.info("Copia de seguridad manual guardada en " + destino);
+            LOG.info("Copia de seguridad manual guardada en " + Registro.limpiar(destino));
             Mensajes.mostrar(Alert.AlertType.INFORMATION, "Copia guardada en:\n" + destino);
         } catch (IOException | SQLException | RuntimeException e) {
-            LOG.log(Level.SEVERE, "No se pudo guardar la copia manual en " + destino, e);
-            Mensajes.mostrar(Alert.AlertType.ERROR, "No se pudo guardar la copia: " + e.getMessage());
+            LOG.log(Level.SEVERE, "No se pudo guardar la copia manual en " + Registro.limpiar(destino), e);
+            Mensajes.mostrar(Alert.AlertType.ERROR,
+                    "No se pudo guardar la copia. El detalle quedó en el registro de errores.");
         }
     }
 

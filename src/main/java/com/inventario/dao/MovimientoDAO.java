@@ -39,6 +39,9 @@ public class MovimientoDAO {
     // de la misma transacción, y se guarda como cantidad (con signo).
     public void registrarAjuste(int productoId, int usuarioId, int stockContado,
                                 int stockVisto, String descripcion) {
+        if (stockContado < 0) {
+            throw new IllegalArgumentException("El stock contado no puede ser negativo.");
+        }
         if (stockContado > Producto.MAX_STOCK) {
             throw new IllegalArgumentException("El stock contado no puede superar " + Producto.MAX_STOCK + ".");
         }
@@ -84,7 +87,8 @@ public class MovimientoDAO {
     }
 
     // Solo actualiza si el stock sigue siendo el mismo que se leyó (control optimista).
-    private void actualizarStockAjuste(Connection conn, int productoId, int stockContado, int stockLeido)
+    // Visible en el paquete para poder probar el caso de concurrencia
+    void actualizarStockAjuste(Connection conn, int productoId, int stockContado, int stockLeido)
             throws SQLException {
         String sql = "UPDATE productos SET stock_actual = ? WHERE id = ? AND stock_actual = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {

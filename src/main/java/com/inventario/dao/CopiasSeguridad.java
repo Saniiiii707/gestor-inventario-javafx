@@ -16,6 +16,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 // Copias de seguridad de la base con VACUUM INTO: SQLite escribe una copia consistente aunque
@@ -33,13 +34,21 @@ public final class CopiasSeguridad {
     }
 
     // Antes la base se creaba en la carpeta desde donde se ejecutaba la app. Si la nueva ubicación
-    // todavía no tiene base y la vieja sí, se copia una vez. La original no se toca.
+    // todavía no tiene base y la vieja sí, se copia una vez. El contenido de la original no se toca,
+    // pero se deja solo para el dueño: tiene los hashes de las contraseñas y podía estar en una
+    // carpeta que otras cuentas pueden leer.
     public static boolean migrarSiHaceFalta(Path antigua, Path nueva) throws SQLException, IOException {
         if (Files.exists(nueva) || !Files.isRegularFile(antigua)) {
             return false;
         }
         copiar(antigua, nueva);
-        LOG.info("Base copiada desde " + antigua + " a " + nueva + ". La original quedó sin cambios.");
+        try {
+            RutasApp.soloDueno(antigua);
+        } catch (IOException e) {
+            // La copia ya está hecha: que no se puedan cambiar los permisos no impide seguir
+            LOG.log(Level.WARNING, "No se pudieron restringir los permisos de la base original " + antigua, e);
+        }
+        LOG.info("Base copiada desde " + antigua + " a " + nueva + ". El contenido de la original quedó sin cambios.");
         return true;
     }
 
@@ -85,7 +94,7 @@ public final class CopiasSeguridad {
         try (DirectoryStream<Path> archivos = Files.newDirectoryStream(carpetaCopias, PREFIJO + "*" + EXTENSION)) {
             archivos.forEach(copias::add);
         }
-        copias.sort(Comparator.comparing((Path p) -> p.getFileName().toString()).reversed());
+        copias.sort(Comparator.comparing((Path p) -> String.valueOf(p.getFileName())).reversed());
         for (Path vieja : copias.subList(Math.min(COPIAS_AUTOMATICAS, copias.size()), copias.size())) {
             Files.deleteIfExists(vieja);
         }

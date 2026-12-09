@@ -5,13 +5,12 @@ import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 // Pantalla para cambiar la propia contraseña.
 // Modo obligatorio: después de que un administrador la creó o la restableció (no se puede saltar).
 // Modo voluntario: desde la ventana principal (se puede cancelar).
-public class CambiarContrasenaView extends VBox {
+public final class CambiarContrasenaView extends VBox {
 
     private static final double ANCHO_FORMULARIO = 420;
 
@@ -31,7 +30,7 @@ public class CambiarContrasenaView extends VBox {
 
         titulo.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
         explicacion.setWrapText(true);
-        explicacion.setMinHeight(Region.USE_PREF_SIZE);
+        explicacion.setMinHeight(USE_PREF_SIZE);
 
         // Una casilla para las dos contraseñas nuevas; la actual tiene su propio botón
         campoNueva.mostrarProperty().bindBidirectional(chkMostrar.selectedProperty());

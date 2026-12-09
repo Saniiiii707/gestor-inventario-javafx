@@ -7,7 +7,7 @@ import com.inventario.vista.Mensajes;
 import com.inventario.vista.ProveedoresView;
 import javafx.scene.control.Alert;
 
-public class ProveedoresController {
+public final class ProveedoresController {
 
     private final ProveedorDAO dao = new ProveedorDAO();
     private final ProveedoresView vista;

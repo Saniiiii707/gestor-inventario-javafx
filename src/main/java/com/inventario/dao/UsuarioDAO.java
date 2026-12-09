@@ -35,8 +35,7 @@ public class UsuarioDAO {
 
             ps.setString(1, HASH_PROVISORIO);
             try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                return rs.getInt(1) == 0;
+                return rs.next() && rs.getInt(1) == 0;
             }
         } catch (SQLException e) {
             throw new RuntimeException("Error al revisar los usuarios", e);

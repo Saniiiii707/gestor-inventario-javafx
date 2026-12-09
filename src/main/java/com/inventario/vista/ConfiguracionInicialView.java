@@ -6,11 +6,10 @@ import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 // Se muestra solo la primera vez, cuando todavía no existe el administrador
-public class ConfiguracionInicialView extends VBox {
+public final class ConfiguracionInicialView extends VBox {
 
     private static final double ANCHO_FORMULARIO = 420;
 
@@ -31,10 +30,10 @@ public class ConfiguracionInicialView extends VBox {
                 "Es la primera vez que se usa la aplicación.\n"
                 + "Crea la cuenta de administrador para empezar.");
         explicacion.setWrapText(true);
-        explicacion.setMinHeight(Region.USE_PREF_SIZE);
+        explicacion.setMinHeight(USE_PREF_SIZE);
         Label reglas = new Label("Contraseña: al menos 8 caracteres. Mejor una frase larga que una palabra rara.");
         reglas.setWrapText(true);
-        reglas.setMinHeight(Region.USE_PREF_SIZE);
+        reglas.setMinHeight(USE_PREF_SIZE);
         reglas.setStyle("-fx-text-fill: gray;");
         Label reglasUsuario = new Label(
                 "El usuario debe tener de 3 a 30 caracteres y empezar con una letra.\n"
@@ -42,7 +41,7 @@ public class ConfiguracionInicialView extends VBox {
                 + "No puede tener espacios: usa un punto o un guion bajo en su lugar.\n"
                 + "Ejemplos: ana, ana.gimenez, ana_g");
         reglasUsuario.setWrapText(true);
-        reglasUsuario.setMinHeight(Region.USE_PREF_SIZE);
+        reglasUsuario.setMinHeight(USE_PREF_SIZE);
         reglasUsuario.setStyle("-fx-text-fill: gray;");
 
         campoUsuario.setPromptText("Nombre de usuario");

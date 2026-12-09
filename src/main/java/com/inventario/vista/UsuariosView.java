@@ -23,7 +23,7 @@ import javafx.scene.layout.VBox;
 
 // Modo "nuevo" (sin fila elegida): crear un usuario.
 // Modo "edición" (con fila elegida): cambiar rol, restablecer contraseña, desactivar o reactivar.
-public class UsuariosView extends VBox {
+public final class UsuariosView extends VBox {
 
     private final ObservableList<Usuario> usuarios = FXCollections.observableArrayList();
     private final TableView<Usuario> tabla = new TableView<>(usuarios);

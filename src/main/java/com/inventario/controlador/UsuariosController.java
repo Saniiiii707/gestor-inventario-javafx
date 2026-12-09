@@ -7,7 +7,7 @@ import com.inventario.vista.Mensajes;
 import com.inventario.vista.UsuariosView;
 import javafx.scene.control.Alert;
 
-public class UsuariosController {
+public final class UsuariosController {
 
     private final UsuarioDAO dao = new UsuarioDAO();
     private final UsuariosView vista;

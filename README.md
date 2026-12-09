@@ -69,7 +69,7 @@ WHERE stock_resultante - stock_anterior <>
 - **Control de acceso por rol:** los permisos se definen en un solo lugar (`Usuario`) y se comprueban en los controladores, no solo ocultando botones. Las pantallas sin permiso ni siquiera se crean.
 - **Cambio obligatorio:** cuando un administrador crea o restablece una contraseña, el usuario debe cambiarla en su siguiente inicio de sesión.
 - **Cambio de la propia contraseña:** exige la contraseña actual.
-- **Borrado seguro:** SQLite sobrescribe con ceros lo que se borra o reemplaza (por ejemplo, hashes de contraseñas anteriores).
+- **Borrado seguro:** SQLite sobrescribe con ceros lo que se borra o reemplaza en la base (por ejemplo, hashes de contraseñas anteriores). Las copias de seguridad, en cambio, conservan los datos tal como estaban al copiarse, incluidos los hashes anteriores y lo que después se borró. Guárdalas en un medio cifrado o bajo llave.
 - **El hash no sale de la capa de datos:** el modelo `Usuario` no lo contiene.
 - **Base en una carpeta privada:** la base se guarda en la carpeta de datos del usuario. En Linux esa carpeta queda con permisos `700` y la base con `600`, así que otras cuentas de la misma PC no pueden abrirla.
 - **Copias de seguridad:** se hace una copia automática al iniciar (se guardan las últimas 10) y el administrador puede guardar una copia donde quiera. Se usa `VACUUM INTO`, que produce una copia consistente aunque la base esté en uso.
@@ -120,5 +120,9 @@ Si existe un `inventario.db` en la carpeta desde donde se ejecuta la app (de ver
 - [x] Exportación a CSV (compatible con Excel)
 - [ ] Reportes en PDF
 - [x] Registro de errores y copias de seguridad
-- [ ] Pruebas con JUnit
+- [x] Pruebas con JUnit
 - [ ] Instaladores para Linux y Windows
+
+## Licencia
+
+Este proyecto se distribuye bajo la licencia [Apache 2.0](LICENSE). Los avisos de los componentes de terceros (JavaFX, sqlite-jdbc, BCrypt y Bytes) están en [NOTICE](NOTICE).

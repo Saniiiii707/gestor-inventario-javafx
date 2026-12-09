@@ -8,6 +8,7 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Locale;
 import java.util.Set;
+import java.util.logging.Logger;
 
 // Dónde guarda la app sus datos: una carpeta privada del usuario, no la carpeta desde donde se ejecuta.
 //   Windows: %APPDATA%\inventario-app   (el perfil del usuario ya es privado para otras cuentas)
@@ -17,6 +18,7 @@ import java.util.Set;
 // No protege contra la misma cuenta del sistema ni contra un administrador del sistema.
 public final class RutasApp {
 
+    private static final Logger LOG = Logger.getLogger(RutasApp.class.getName());
     private static final String NOMBRE = "inventario-app";
 
     private static final Set<PosixFilePermission> CARPETA_PRIVADA = PosixFilePermissions.fromString("rwx------");
@@ -62,6 +64,7 @@ public final class RutasApp {
                 Files.setPosixFilePermissions(archivo, ARCHIVO_PRIVADO);
             } catch (UnsupportedOperationException e) {
                 // Por ejemplo, un pendrive FAT montado en Linux: no tiene permisos por archivo
+                LOG.fine("Sin permisos POSIX para " + archivo + "; se deja como está");
             }
         }
     }

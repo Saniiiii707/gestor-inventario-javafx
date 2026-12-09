@@ -7,6 +7,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import com.inventario.util.Registro;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.TableColumn;
@@ -16,6 +20,8 @@ import javafx.stage.FileChooser;
 // Botón "Exportar CSV": guarda lo que muestra la tabla (con sus filtros y orden) en un archivo
 // que Excel en español abre directo: separador ";", coma decimal y BOM para las tildes.
 final class ExportarCsv {
+
+    private static final Logger LOG = Logger.getLogger(ExportarCsv.class.getName());
 
     private ExportarCsv() {}
 
@@ -38,7 +44,7 @@ final class ExportarCsv {
         if (archivo == null) {
             return; // canceló
         }
-        if (!archivo.getName().toLowerCase().endsWith(".csv")) {
+        if (!archivo.getName().toLowerCase(Locale.ROOT).endsWith(".csv")) {
             archivo = new File(archivo.getPath() + ".csv");
             // El diálogo confirmó el reemplazo del nombre sin ".csv", no de este: hay que preguntar
             if (archivo.exists() && !Mensajes.confirmar("Ya existe " + archivo.getName() + ". ¿Reemplazarlo?")) {
@@ -66,10 +72,12 @@ final class ExportarCsv {
             Mensajes.mostrar(Alert.AlertType.INFORMATION,
                     "Se exportaron " + tabla.getItems().size() + " fila(s) a " + archivo.getName() + ".");
         } catch (IOException ex) {
-            // En Windows lo más común es que Excel tenga el archivo abierto y bloqueado
-            Mensajes.mostrar(Alert.AlertType.ERROR, "No se pudo guardar " + archivo.getName()
-                    + ". ¿Está abierto en otro programa, como Excel? Ciérralo e inténtalo de nuevo."
-                    + "\n\nDetalle: " + ex.getMessage());
+            // En Windows lo más común es que Excel tenga el archivo abierto y bloqueado.
+            // El detalle técnico va solo al registro; la ruta la eligió el usuario, por eso se limpia.
+            LOG.log(Level.SEVERE, "No se pudo guardar el CSV en " + Registro.limpiar(archivo), ex);
+            Mensajes.mostrar(Alert.AlertType.ERROR, "No se pudo guardar " + archivo.getName() + ".\n\n"
+                    + "Verifica que el archivo no esté abierto en otro programa (por ejemplo, Excel) y que puedas"
+                    + " guardar en esa carpeta. El detalle quedó en el registro de errores.");
         } catch (RuntimeException ex) {
             // Por ejemplo, un precio inválido en la base (NaN o infinito, solo editándola a mano)
             Mensajes.mostrar(Alert.AlertType.ERROR, "No se pudo exportar. " + Mensajes.traducirError(ex));

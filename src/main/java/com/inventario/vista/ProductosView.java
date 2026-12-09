@@ -27,7 +27,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.util.StringConverter;
 
-public class ProductosView extends VBox {
+public final class ProductosView extends VBox {
 
     // Opción "vacía" del desplegable: un producto puede no tener proveedor.
     // Existe solo en la vista; hacia afuera se traduce a null.

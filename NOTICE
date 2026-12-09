@@ -1,0 +1,31 @@
+Gestor de inventario (inventario-app)
+Copyright 2026 Saniiiii707
+
+Este producto se distribuye bajo la Apache License, Version 2.0
+(ver el archivo LICENSE).
+
+------------------------------------------------------------------------
+Componentes de terceros que se distribuyen con el programa
+------------------------------------------------------------------------
+
+OpenJFX / JavaFX 21 (org.openjfx:javafx-controls, javafx-graphics, javafx-base)
+  Licencia: GNU General Public License, version 2, con la Classpath Exception
+  https://openjdk.org/legal/gplv2+ce.html
+  Código fuente: https://github.com/openjdk/jfx
+
+SQLite JDBC Driver (org.xerial:sqlite-jdbc)
+  Licencia: Apache License, Version 2.0
+  https://github.com/xerial/sqlite-jdbc
+  Incluye código derivado de Zentus SQLite JDBC,
+  Copyright (c) 2006, David Crawshaw, bajo la licencia BSD
+  (META-INF/maven/org.xerial/sqlite-jdbc/LICENSE.zentus dentro del jar).
+  El motor SQLite que incluye es de dominio público
+  (https://www.sqlite.org/copyright.html).
+
+BCrypt (at.favre.lib:bcrypt)
+  Licencia: Apache License, Version 2.0
+  https://github.com/patrickfav/bcrypt
+
+Bytes (at.favre.lib:bytes), dependencia de BCrypt
+  Licencia: Apache License, Version 2.0
+  https://github.com/patrickfav/bytes-java

@@ -13,7 +13,7 @@ import javafx.scene.control.Alert;
 import java.util.ArrayList;
 import java.util.List;
 
-public class MovimientosController {
+public final class MovimientosController {
 
     private final MovimientoDAO movimientoDAO = new MovimientoDAO();
     private final ProductoDAO productoDAO = new ProductoDAO();

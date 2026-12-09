@@ -2,7 +2,7 @@ package com.inventario.modelo;
 
 import com.inventario.util.Validaciones;
 
-public class Proveedor {
+public final class Proveedor {
 
     private int id;
     private String nombre;

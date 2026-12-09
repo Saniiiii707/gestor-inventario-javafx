@@ -24,6 +24,13 @@ public final class Registro {
     private Registro() {
     }
 
+    // Para registrar un valor que pudo escribir el usuario (por ejemplo, una ruta elegida en un
+    // diálogo): los saltos de línea se escriben como \r y \n, así no pueden falsificar una
+    // línea nueva del registro.
+    public static String limpiar(Object valor) {
+        return String.valueOf(valor).replace("\r", "\\r").replace("\n", "\\n");
+    }
+
     public static void iniciar(Path carpetaLogs) {
         try {
             RutasApp.crearCarpetaPrivada(carpetaLogs);

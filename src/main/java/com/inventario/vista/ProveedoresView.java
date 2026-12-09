@@ -15,7 +15,7 @@ import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 
-public class ProveedoresView extends VBox {
+public final class ProveedoresView extends VBox {
 
     private final ObservableList<Proveedor> datos = FXCollections.observableArrayList();
     private final TableView<Proveedor> tabla = new TableView<>(datos);

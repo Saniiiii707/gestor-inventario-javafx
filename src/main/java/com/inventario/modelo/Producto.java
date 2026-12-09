@@ -2,7 +2,7 @@ package com.inventario.modelo;
 
 import com.inventario.util.Validaciones;
 
-public class Producto {
+public final class Producto {
 
     // Tope del stock total: muy por debajo del máximo de un int (2.147.483.647)
     public static final int MAX_STOCK = 1_000_000_000;

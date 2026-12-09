@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Hallazgos de SpotBugs/FindSecBugs revisados y aceptados (paso 2, 2026-12-07).
+  Cada exclusión está limitada a las clases revisadas: si el mismo aviso aparece
+  en otra clase, "mvn verify" vuelve a fallar y hay que revisarlo.
+-->
+<FindBugsFilter
+        xmlns="https://github.com/spotbugs/filter/3.0.0"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="https://github.com/spotbugs/filter/3.0.0 https://raw.githubusercontent.com/spotbugs/spotbugs/3.1.0/spotbugs/etc/findbugsfilter.xsd">
+
+    <!-- Inyección SQL: en Database solo se concatenan nombres de tabla y columna escritos
+         en el propio código (migraciones), nunca datos del usuario. SQLite no admite "?"
+         para nombres de tabla. Las consultas con datos usan PreparedStatement. -->
+    <Match>
+        <Class name="com.inventario.dao.Database"/>
+        <Or>
+            <Bug pattern="SQL_INJECTION_JDBC"/>
+            <Bug pattern="SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"/>
+            <Bug pattern="SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING"/>
+        </Or>
+    </Match>
+
+    <!-- Ruta de archivo: la elige el propio usuario en el diálogo "Guardar como" del sistema. -->
+    <Match>
+        <Class name="com.inventario.vista.ExportarCsv"/>
+        <Bug pattern="PATH_TRAVERSAL_IN"/>
+    </Match>
+
+    <!-- Traza en el registro: es a propósito, para diagnosticar errores. El archivo está en
+         la carpeta privada (700/600) y nunca se registran contraseñas. -->
+    <Match>
+        <Class name="com.inventario.util.Registro$Formato"/>
+        <Bug pattern="INFORMATION_EXPOSURE_THROUGH_AN_ERROR_MESSAGE"/>
+    </Match>
+
+    <!-- Saltos de línea en el registro: en estas clases solo se registran rutas que arma la
+         propia app (carpeta de datos, copias automáticas, carpeta de ejecución) y nombres de
+         hilos, nunca algo que el usuario escriba o elija. -->
+    <Match>
+        <Or>
+            <Class name="com.inventario.dao.CopiasSeguridad"/>
+            <Class name="com.inventario.dao.Database"/>
+            <Class name="com.inventario.util.Registro"/>
+            <Class name="com.inventario.util.RutasApp"/>
+        </Or>
+        <Bug pattern="CRLF_INJECTION_LOGS"/>
+    </Match>
+
+    <!-- En App las rutas (la copia manual que elige el ADMIN y la base vieja) pasan por
+         Registro.limpiar, que escribe \r y \n como texto (probado en RegistroTest).
+         FindSecBugs no sigue esa limpieza a otro método, por eso avisa igual. La exclusión
+         vale solo para estos dos métodos: un registro nuevo en otro método de App se revisa. -->
+    <Match>
+        <Class name="com.inventario.App"/>
+        <Or>
+            <Method name="prepararDatos"/>
+            <Method name="guardarCopiaDeSeguridad"/>
+        </Or>
+        <Bug pattern="CRLF_INJECTION_LOGS"/>
+    </Match>
+
+    <!-- Mismo caso en ExportarCsv: la ruta del CSV que eligió el usuario pasa por
+         Registro.limpiar antes de registrarse (2026-12-09). Solo para exportar(). -->
+    <Match>
+        <Class name="com.inventario.vista.ExportarCsv"/>
+        <Method name="exportar"/>
+        <Bug pattern="CRLF_INJECTION_LOGS"/>
+    </Match>
+
+    <!-- Unicode: normalizarNombre normaliza a propósito (NFC, minúsculas con Locale.ROOT y
+         sin tildes) para detectar nombres repetidos. En Database es equalsIgnoreCase sobre
+         nombres de columna propios. -->
+    <Match>
+        <Or>
+            <Class name="com.inventario.util.Validaciones"/>
+            <Class name="com.inventario.dao.Database"/>
+        </Or>
+        <Bug pattern="IMPROPER_UNICODE"/>
+    </Match>
+
+    <!-- Temporal: el precio todavía es double. Desaparece en el paso 3 (Calidad II),
+         cuando el dinero pase a long. Quitar esta exclusión en ese paso. -->
+    <Match>
+        <Class name="com.inventario.vista.ProductosView"/>
+        <Bug pattern="FE_FLOATING_POINT_EQUALITY"/>
+    </Match>
+
+    <!-- Diseño: los DAO convierten SQLException en RuntimeException con un mensaje;
+         la vista la traduce con Mensajes.traducirError. -->
+    <Match>
+        <Package name="com.inventario.dao"/>
+        <Bug pattern="THROWS_METHOD_THROWS_RUNTIMEEXCEPTION"/>
+    </Match>
+
+    <!-- Diseño MVC: los controladores guardan la vista, los DAO y el usuario de la sesión
+         que reciben, y App guarda el Stage que le da JavaFX; compartir esas referencias
+         es lo buscado, no una fuga. -->
+    <Match>
+        <Or>
+            <Class name="com.inventario.App"/>
+            <Package name="com.inventario.controlador"/>
+        </Or>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+</FindBugsFilter>

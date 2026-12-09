@@ -15,7 +15,7 @@ import javafx.scene.layout.VBox;
 import javafx.beans.binding.Bindings;
 import javafx.beans.binding.BooleanBinding;
 
-public class CategoriasView extends VBox {
+public final class CategoriasView extends VBox {
 
     private final ObservableList<Categoria> datos = FXCollections.observableArrayList();
     private final TableView<Categoria> tabla = new TableView<>(datos);

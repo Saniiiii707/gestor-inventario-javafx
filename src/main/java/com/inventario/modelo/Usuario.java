@@ -2,7 +2,7 @@ package com.inventario.modelo;
 
 import com.inventario.util.Validaciones;
 
-public class Usuario {
+public final class Usuario {
 
     private int id;
     private String username;

@@ -24,7 +24,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.util.StringConverter;
 
-public class MovimientosView extends VBox {
+public final class MovimientosView extends VBox {
 
     private final ObservableList<Movimiento> movimientos = FXCollections.observableArrayList();
     private final ObservableList<Producto> productos = FXCollections.observableArrayList();

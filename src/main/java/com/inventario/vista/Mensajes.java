@@ -9,6 +9,9 @@ public class Mensajes {
 
     private static final Logger LOG = Logger.getLogger(Mensajes.class.getName());
 
+    static final String MENSAJE_ERROR_INESPERADO =
+            "Ocurrió un error inesperado. El detalle quedó en el registro de errores.";
+
     public static void mostrar(Alert.AlertType tipo, String mensaje) {
         Alert alerta = new Alert(tipo, mensaje);
         alerta.setHeaderText(null);
@@ -37,9 +40,10 @@ public class Mensajes {
                 return "Algún valor no cumple las reglas de la base de datos.";
             }
         }
-        // UNIQUE y FOREIGN KEY son situaciones normales de uso; esto otro no se esperaba
+        // UNIQUE y FOREIGN KEY son situaciones normales de uso; esto otro no se esperaba.
+        // El detalle técnico va solo al registro: en pantalla podría mostrar rutas o la estructura interna.
         LOG.log(Level.SEVERE, "Error inesperado", ex);
-        return "Ocurrió un error: " + detalle;
+        return MENSAJE_ERROR_INESPERADO;
     }
 
     // True si el error vino de una clave foránea: el registro está en uso por otros datos
