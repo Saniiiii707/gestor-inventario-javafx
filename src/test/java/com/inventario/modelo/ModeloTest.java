@@ -69,9 +69,31 @@ class ModeloTest {
     class ProductoTest {
 
         @ParameterizedTest
-        @ValueSource(doubles = {-1, Double.NaN, Double.POSITIVE_INFINITY})
-        void precioInvalido(double precio) {
+        @ValueSource(longs = {-1, Producto.MAX_PRECIO + 1, Long.MAX_VALUE})
+        void precioInvalido(long precio) {
             assertThrows(IllegalArgumentException.class, () -> new Producto("Arroz", precio, 5, 1, null));
+        }
+
+        @ParameterizedTest
+        @ValueSource(longs = {0, 1, Producto.MAX_PRECIO})
+        void precioEnRango(long precio) {
+            assertEquals(precio, new Producto("Arroz", precio, 5, 1, null).getPrecio());
+        }
+
+        @Test
+        void valorStockEsPrecioPorStock() {
+            assertEquals(125_000, new Producto(1, "Arroz", 12_500, 10, 5, 1, null, null, null).getValorStock());
+            assertEquals(0, new Producto(1, "Arroz", 0, 10, 5, 1, null, null, null).getValorStock());
+            // Los dos topes juntos todavía caben en un long
+            assertEquals(5_000_000_000_000_000_000L, new Producto(1, "Arroz", Producto.MAX_PRECIO,
+                    Producto.MAX_STOCK, 5, 1, null, null, null).getValorStock());
+        }
+
+        @Test
+        void valorStockQueNoCabeFallaEnVezDeDarOtroNumero() {
+            // Solo posible con datos editados fuera de la app (el constructor de lectura no valida)
+            Producto p = new Producto(1, "Arroz", Long.MAX_VALUE, 2, 5, 1, null, null, null);
+            assertThrows(ArithmeticException.class, p::getValorStock);
         }
 
         @Test

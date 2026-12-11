@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.inventario.modelo.Categoria;
 import com.inventario.modelo.Producto;
 import com.inventario.modelo.Proveedor;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import org.junit.jupiter.api.Test;
 
 class CatalogoDAOTest extends BaseTemporal {
@@ -55,5 +58,38 @@ class CatalogoDAOTest extends BaseTemporal {
         Producto p = new Producto("Agua", 5000, 2, c.getId(), null);
         new ProductoDAO().insertar(p);
         assertEquals(1, numero("SELECT proveedor_id IS NULL FROM productos WHERE id = ?", p.getId()));
+    }
+
+    // Más que el máximo de un int: con getInt se cortaría (o, desde sqlite-jdbc 3.55, fallaría)
+    @Test
+    void precioGrandeSeGuardaYSeLeeConGetLong() {
+        Categoria c = new Categoria("Vehículos");
+        categorias.insertar(c);
+        long precio = 3_000_000_000L;
+        Producto p = new Producto("Camioneta", precio, 1, c.getId(), null);
+        ProductoDAO dao = new ProductoDAO();
+        dao.insertar(p);
+        assertEquals(precio, dao.listar().get(0).getPrecio());
+
+        p.setPrecio(Producto.MAX_PRECIO);
+        dao.actualizar(p);
+        assertEquals(Producto.MAX_PRECIO, dao.listar().get(0).getPrecio());
+        assertEquals("integer", texto("SELECT typeof(precio) FROM productos WHERE id = ?", p.getId()));
+    }
+
+    // Aunque alguien edite la base por fuera, la columna no acepta decimales
+    @Test
+    void laBaseRechazaUnPrecioConDecimales() {
+        Categoria c = new Categoria("Bebidas");
+        categorias.insertar(c);
+        SQLException e = assertThrows(SQLException.class, () -> {
+            try (Connection conn = Database.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(
+                         "INSERT INTO productos (nombre, precio, categoria_id) VALUES ('Agua', 12.5, ?)")) {
+                ps.setInt(1, c.getId());
+                ps.executeUpdate();
+            }
+        });
+        assertTrue(e.getMessage().contains("CHECK"));
     }
 }

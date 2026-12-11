@@ -105,6 +105,8 @@ Dentro de esa carpeta:
 
 Si existe un `inventario.db` en la carpeta desde donde se ejecuta la app (de versiones anteriores) y la carpeta de datos todavía no tiene base, se copia una sola vez. El archivo original no se modifica.
 
+**Precios en guaraníes enteros:** desde la versión que pasó el precio a enteros, se guarda sin decimales (al escribirlo, el punto separa los miles: `12.500`). Una base anterior se convierte sola al abrirla, redondeando los decimales (de ,50 para arriba se sube) y avisando qué productos cambiaron. La conversión es en un solo sentido; antes de hacerla se guarda `copias/antes-precio-enteros.db`, que no se borra con la rotación.
+
 **Restaurar una copia:** cerrar la aplicación, reemplazar `inventario.db` por la copia (renombrándola a `inventario.db`) y volver a abrirla. Antes conviene guardar aparte la base actual.
 
 ## Hoja de ruta

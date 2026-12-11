@@ -2,7 +2,6 @@ package com.inventario.vista;
 
 import java.io.File;
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -79,7 +78,7 @@ final class ExportarCsv {
                     + "Verifica que el archivo no esté abierto en otro programa (por ejemplo, Excel) y que puedas"
                     + " guardar en esa carpeta. El detalle quedó en el registro de errores.");
         } catch (RuntimeException ex) {
-            // Por ejemplo, un precio inválido en la base (NaN o infinito, solo editándola a mano)
+            // Cualquier otro error inesperado al leer las celdas
             Mensajes.mostrar(Alert.AlertType.ERROR, "No se pudo exportar. " + Mensajes.traducirError(ex));
         }
     }
@@ -88,10 +87,8 @@ final class ExportarCsv {
         if (valor == null) {
             return "";
         }
-        if (valor instanceof Double d) {
-            // Sin notación científica (1.25E7) y con coma decimal, como espera Excel en español
-            return BigDecimal.valueOf(d).stripTrailingZeros().toPlainString().replace('.', ',');
-        }
+        // Los números (incluido el precio, que es un entero en guaraníes) salen sin separador de
+        // miles, para que Excel los tome como números y se puedan sumar
         if (valor instanceof Number) {
             return valor.toString();
         }

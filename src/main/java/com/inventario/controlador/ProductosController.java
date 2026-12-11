@@ -10,6 +10,7 @@ import com.inventario.vista.ProductosView;
 import java.util.List;
 import javafx.scene.control.Alert;
 import com.inventario.modelo.Usuario;
+import com.inventario.util.Moneda;
 
 public final class ProductosController {
 
@@ -53,7 +54,7 @@ public final class ProductosController {
         if (categoria == null) {
             throw new IllegalArgumentException("Elige una categoría.");
         }
-        double precio = Double.parseDouble(vista.getPrecioIngresado().trim().replace(',', '.'));
+        long precio = Moneda.leerPrecio(vista.getPrecioIngresado());
         int stockMinimo = Integer.parseInt(vista.getStockMinimoIngresado().trim());
         return new Producto(vista.getNombreIngresado(), precio, stockMinimo,
                 categoria.getId(), vista.getProveedorIdElegido());
@@ -66,7 +67,7 @@ public final class ProductosController {
             vista.limpiarFormulario();
             recargar();
         } catch (NumberFormatException ex) {
-            Mensajes.mostrar(Alert.AlertType.WARNING, "El precio y el stock mínimo deben ser números válidos.");
+            Mensajes.mostrar(Alert.AlertType.WARNING, "El stock mínimo debe ser un número entero válido.");
         } catch (IllegalArgumentException ex) {
             Mensajes.mostrar(Alert.AlertType.WARNING, ex.getMessage());
         } catch (RuntimeException ex) {
@@ -88,7 +89,7 @@ public final class ProductosController {
             vista.limpiarFormulario();
             recargar();
         } catch (NumberFormatException ex) {
-            Mensajes.mostrar(Alert.AlertType.WARNING, "El precio y el stock mínimo deben ser números válidos.");
+            Mensajes.mostrar(Alert.AlertType.WARNING, "El stock mínimo debe ser un número entero válido.");
         } catch (IllegalArgumentException ex) {
             Mensajes.mostrar(Alert.AlertType.WARNING, ex.getMessage());
         } catch (RuntimeException ex) {

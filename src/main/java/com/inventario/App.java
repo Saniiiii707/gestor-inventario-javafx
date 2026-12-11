@@ -10,6 +10,8 @@ import com.inventario.controlador.ProveedoresController;
 import com.inventario.controlador.UsuariosController;
 import com.inventario.dao.CopiasSeguridad;
 import com.inventario.dao.Database;
+import com.inventario.dao.MigracionCanceladaException;
+import com.inventario.dao.PrecioRedondeado;
 import com.inventario.dao.UsuarioDAO;
 import com.inventario.modelo.Usuario;
 import com.inventario.vista.CambiarContrasenaView;
@@ -28,6 +30,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javafx.application.Application;
@@ -104,24 +107,66 @@ public class App extends Application {
         }
 
         // Sin copia automática la app puede seguir, pero se avisa
+        Path copias = carpeta.resolve("copias");
+        boolean hayCopiaNueva = false;
         try {
-            CopiasSeguridad.copiaAutomatica(base, carpeta.resolve("copias"));
+            CopiasSeguridad.copiaAutomatica(base, copias);
+            hayCopiaNueva = true;
         } catch (IOException | SQLException | RuntimeException e) {
             LOG.log(Level.WARNING, "No se pudo crear la copia automática", e);
             Mensajes.mostrar(Alert.AlertType.WARNING, "No se pudo crear la copia de seguridad automática. "
                     + "La aplicación seguirá funcionando; el detalle quedó en el registro de errores.");
         }
 
+        // Si hay que pasar el precio a enteros, antes se guarda esta copia, que la rotación no
+        // borra. Sin ella no se migra (aunque la copia automática de arriba haya salido bien).
+        Path copiaAntesDePrecio = copias.resolve("antes-precio-enteros.db");
+        List<PrecioRedondeado> redondeados;
         try {
-            Database.inicializar();
+            redondeados = Database.inicializar(copiaAntesDePrecio);
             RutasApp.soloDueno(base);
+        } catch (MigracionCanceladaException e) {
+            // El mensaje puede traer el nombre de un producto (lo escribió el usuario)
+            LOG.severe("Migración del precio cancelada, la base no cambió: " + Registro.limpiar(e.getMessage()));
+            Mensajes.mostrar(Alert.AlertType.ERROR, "No se pudieron convertir los precios a guaraníes enteros.\n\n"
+                    + e.getMessage()
+                    + "\n\nLos datos de la base no se modificaron:\n" + base
+                    + "\n\nLas copias de seguridad están en:\n" + copias
+                    + (hayCopiaNueva ? "" : "\n(La copia automática de hoy no se pudo crear; la más reciente es de antes.)")
+                    + "\n\nHay que resolver el problema antes de volver a abrir la aplicación."
+                    + " La aplicación se cerrará.");
+            return false;
         } catch (IOException | RuntimeException e) {
             LOG.log(Level.SEVERE, "No se pudo preparar la base de datos", e);
             Mensajes.mostrar(Alert.AlertType.ERROR,
                     "No se pudo abrir la base de datos. El detalle quedó en el registro de errores.");
             return false;
         }
+
+        if (!redondeados.isEmpty()) {
+            for (PrecioRedondeado r : redondeados) {
+                LOG.warning("Precio redondeado al pasar a guaraníes enteros: " + Registro.limpiar(r.descripcion()));
+            }
+            Mensajes.mostrar(Alert.AlertType.INFORMATION, avisoPreciosRedondeados(redondeados));
+        }
         return true;
+    }
+
+    // Lista para el aviso. Con muchos productos el diálogo no entraría en pantalla: se muestran
+    // los primeros y el resto queda en el registro (que tiene la lista completa).
+    private static String avisoPreciosRedondeados(List<PrecioRedondeado> redondeados) {
+        final int maximo = 20;
+        StringBuilder texto = new StringBuilder("Los precios ahora se guardan en guaraníes enteros, sin decimales.\n"
+                + "Estos productos tenían decimales y se redondearon (de ,50 para arriba se sube):\n");
+        for (int i = 0; i < Math.min(maximo, redondeados.size()); i++) {
+            texto.append("\n- ").append(redondeados.get(i).descripcion());
+        }
+        if (redondeados.size() > maximo) {
+            texto.append("\n\n... y ").append(redondeados.size() - maximo)
+                    .append(" más. La lista completa quedó en el registro de la aplicación.");
+        }
+        texto.append("\n\nRevisa esos precios en la pestaña Productos.");
+        return texto.toString();
     }
 
     // Solo ADMIN: guarda una copia de la base donde elija (por ejemplo, un pendrive)

@@ -47,8 +47,10 @@
         <Bug pattern="CRLF_INJECTION_LOGS"/>
     </Match>
 
-    <!-- En App las rutas (la copia manual que elige el ADMIN y la base vieja) pasan por
-         Registro.limpiar, que escribe \r y \n como texto (probado en RegistroTest).
+    <!-- En App las rutas (la copia manual que elige el ADMIN y la base vieja), los nombres de
+         productos de los precios redondeados y el mensaje de una migración cancelada (que puede
+         traer el nombre de un producto) pasan por Registro.limpiar, que escribe \r, \n, \u2028,
+         \u2029 y \u0085 como texto (probado en RegistroTest).
          FindSecBugs no sigue esa limpieza a otro método, por eso avisa igual. La exclusión
          vale solo para estos dos métodos: un registro nuevo en otro método de App se revisa. -->
     <Match>
@@ -77,13 +79,6 @@
             <Class name="com.inventario.dao.Database"/>
         </Or>
         <Bug pattern="IMPROPER_UNICODE"/>
-    </Match>
-
-    <!-- Temporal: el precio todavía es double. Desaparece en el paso 3 (Calidad II),
-         cuando el dinero pase a long. Quitar esta exclusión en ese paso. -->
-    <Match>
-        <Class name="com.inventario.vista.ProductosView"/>
-        <Bug pattern="FE_FLOATING_POINT_EQUALITY"/>
     </Match>
 
     <!-- Diseño: los DAO convierten SQLException en RuntimeException con un mensaje;

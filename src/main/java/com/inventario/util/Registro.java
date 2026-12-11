@@ -25,10 +25,16 @@ public final class Registro {
     }
 
     // Para registrar un valor que pudo escribir el usuario (por ejemplo, una ruta elegida en un
-    // diálogo): los saltos de línea se escriben como \r y \n, así no pueden falsificar una
-    // línea nueva del registro.
+    // diálogo o el nombre de un producto): los saltos de línea se escriben como texto: CR, LF y
+    // los de Unicode que algunos visores también cortan (U+2028, U+2029 y U+0085). Así no
+    // pueden falsificar una línea nueva del registro.
     public static String limpiar(Object valor) {
-        return String.valueOf(valor).replace("\r", "\\r").replace("\n", "\\n");
+        return String.valueOf(valor)
+                .replace("\r", "\\r")
+                .replace("\n", "\\n")
+                .replace("\u2028", "\\u2028")
+                .replace("\u2029", "\\u2029")
+                .replace("\u0085", "\\u0085");
     }
 
     public static void iniciar(Path carpetaLogs) {

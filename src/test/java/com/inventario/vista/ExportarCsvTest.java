@@ -1,7 +1,6 @@
 package com.inventario.vista;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -17,17 +16,17 @@ class ExportarCsvTest {
     }
 
     @Test
-    void numerosSinNotacionCientificaYConComaDecimal() {
-        assertEquals("12500000", ExportarCsv.celda(12_500_000.0));   // no "1.25E7"
-        assertEquals("12,5", ExportarCsv.celda(12.5));
+    void numeros() {
         assertEquals("42", ExportarCsv.celda(42));
         assertEquals("-3", ExportarCsv.celda(-3));   // un número negativo no es una fórmula
     }
 
+    // El precio (long) sale entero y sin separador de miles, para que Excel lo pueda sumar
     @Test
-    void precioInvalidoEnLaBaseFalla() {
-        // Solo pasa si alguien edita la base a mano; exportar() lo atrapa y muestra un error
-        assertThrows(NumberFormatException.class, () -> ExportarCsv.celda(Double.NaN));
+    void precioSaleEnteroSinSeparadores() {
+        assertEquals("12500000", ExportarCsv.celda(12_500_000L));
+        assertEquals("5000000000", ExportarCsv.celda(5_000_000_000L));
+        assertEquals("0", ExportarCsv.celda(0L));
     }
 
     // Inyección de fórmulas: Excel ejecutaría un texto que empieza con = + - @ tab o retorno

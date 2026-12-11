@@ -18,7 +18,7 @@ abstract class BaseTemporal {
     @BeforeEach
     void crearBase() {
         Database.configurar(carpeta.resolve("prueba.db"));
-        Database.inicializar();
+        Database.inicializar(carpeta.resolve("antes-precio-enteros.db"));
     }
 
     // Lee un único número con SQL directo, para comprobar el estado real de la base

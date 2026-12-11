@@ -21,7 +21,7 @@ public class ProductoDAO {
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
 
             ps.setString(1, p.getNombre());
-            ps.setDouble(2, p.getPrecio());
+            ps.setLong(2, p.getPrecio());
             ps.setInt(3, p.getStockMinimo());
             ps.setInt(4, p.getCategoriaId());
             asignarProveedor(ps, 5, p.getProveedorId());
@@ -59,7 +59,7 @@ public class ProductoDAO {
                 productos.add(new Producto(
                     rs.getInt("id"),
                     rs.getString("nombre"),
-                    rs.getDouble("precio"),
+                    rs.getLong("precio"),
                     rs.getInt("stock_actual"),
                     rs.getInt("stock_minimo"),
                     rs.getInt("categoria_id"),
@@ -83,7 +83,7 @@ public class ProductoDAO {
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setString(1, p.getNombre());
-            ps.setDouble(2, p.getPrecio());
+            ps.setLong(2, p.getPrecio());
             ps.setInt(3, p.getStockMinimo());
             ps.setInt(4, p.getCategoriaId());
             asignarProveedor(ps, 5, p.getProveedorId());

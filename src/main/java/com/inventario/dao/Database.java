@@ -1,6 +1,13 @@
 package com.inventario.dao;
 
+import com.inventario.modelo.Producto;
+import com.inventario.util.Moneda;
+import com.inventario.util.RutasApp;
 import com.inventario.util.Validaciones;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -8,9 +15,13 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 public class Database{
@@ -45,7 +56,38 @@ public class Database{
         return DriverManager.getConnection(url);
     }
 
-    public static void inicializar(){
+    // Esquema actual de productos. Lo usan la creación y la migración del precio (que arma una
+    // tabla con otro nombre). El precio va en guaraníes enteros: el typeof impide que entre un
+    // decimal, porque SQLite guardaría 12.5 tal cual aunque la columna sea INTEGER.
+    private static String tablaProductos(String nombre, boolean siNoExiste){
+        return "CREATE TABLE " + (siNoExiste ? "IF NOT EXISTS " : "") + nombre + """
+             (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nombre TEXT NOT NULL,
+                precio INTEGER NOT NULL CHECK (typeof(precio) = 'integer' AND precio >= 0),
+                stock_actual INTEGER NOT NULL DEFAULT 0,
+                stock_minimo INTEGER NOT NULL DEFAULT 5,
+                categoria_id INTEGER NOT NULL,
+                proveedor_id INTEGER,
+                FOREIGN KEY (categoria_id) REFERENCES categorias(id),
+                FOREIGN KEY (proveedor_id) REFERENCES proveedores(id)
+            )
+            """;
+    }
+
+    // Crea las tablas que falten y migra las viejas. Devuelve los precios que se redondearon al
+    // pasar el precio a enteros (vacía si no hubo migración o ningún precio tenía decimales).
+    // Si hay que migrar el precio, antes guarda una copia en copiaAntesDeMigrarPrecio (si ya existe,
+    // no la pisa: es la de un intento anterior, con los precios originales).
+    // Lanza MigracionCanceladaException, con los datos sin cambios, si no se puede hacer esa copia o
+    // un precio no se puede convertir.
+    public static List<PrecioRedondeado> inicializar(Path copiaAntesDeMigrarPrecio){
+        return inicializar(copiaAntesDeMigrarPrecio, () -> { });
+    }
+
+    // Las pruebas pasan en despuesDeBorrarTablaVieja algo que falle, para comprobar el rollback
+    // cuando la migración ya escribió (con la tabla vieja borrada y la nueva sin renombrar).
+    static List<PrecioRedondeado> inicializar(Path copiaAntesDeMigrarPrecio, Runnable despuesDeBorrarTablaVieja){
         List<String> tablas = List.of(
         """
             CREATE TABLE IF NOT EXISTS usuarios (
@@ -74,19 +116,7 @@ public class Database{
                 nombre_normalizado TEXT
             )
             """,
-            """
-            CREATE TABLE IF NOT EXISTS productos (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                nombre TEXT NOT NULL,
-                precio REAL NOT NULL CHECK (precio >= 0),
-                stock_actual INTEGER NOT NULL DEFAULT 0,
-                stock_minimo INTEGER NOT NULL DEFAULT 5,
-                categoria_id INTEGER NOT NULL,
-                proveedor_id INTEGER,
-                FOREIGN KEY (categoria_id) REFERENCES categorias(id),
-                FOREIGN KEY (proveedor_id) REFERENCES proveedores(id)
-            )
-            """,
+            tablaProductos("productos", true),
             """
             CREATE TABLE IF NOT EXISTS movimientos (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -133,6 +163,9 @@ public class Database{
             agregarColumnaSiFalta(conn, "usuarios", "debe_cambiar_contrasena",
                     "INTEGER NOT NULL DEFAULT 0 CHECK (debe_cambiar_contrasena IN (0, 1))");
 
+            List<PrecioRedondeado> redondeados =
+                    migrarPrecioAEnteros(conn, copiaAntesDeMigrarPrecio, despuesDeBorrarTablaVieja);
+
             stmt.execute("DROP INDEX IF EXISTS idx_proveedores_nombre");
             migrarNombreNormalizado(conn, "categorias");
             migrarNombreNormalizado(conn, "proveedores");
@@ -152,10 +185,241 @@ public class Database{
                 ps.executeUpdate();
             }
             LOG.info("Base de datos lista: " + archivo);
+            return redondeados;
         }catch(SQLException e){
             throw new RuntimeException("Error al crear las tablas", e);
         }
+    }
 
+    // Paso 3 (Calidad II): productos.precio pasa de REAL a INTEGER (guaraníes sin céntimos).
+    // SQLite no puede cambiar el tipo de una columna, así que se rehace la tabla siguiendo el
+    // procedimiento oficial (sqlite.org/lang_altertable.html, sección 7): foreign_keys apagado,
+    // tabla nueva, copia, borrar la vieja, renombrar, foreign_key_check, todo en una transacción.
+    private static List<PrecioRedondeado> migrarPrecioAEnteros(Connection conn, Path copiaPrevia,
+            Runnable despuesDeBorrarTablaVieja) throws SQLException {
+        if (!precioEsReal(conn)) {
+            return List.of();   // base nueva o ya migrada
+        }
+        rechazarObjetosDeProductos(conn);
+        Set<String> rotasAntes = referenciasRotas(conn);
+        avisarReferenciasRotasPrevias(rotasAntes);
+        guardarCopiaPrevia(copiaPrevia);
+
+        try (Statement st = conn.createStatement()) {
+            // Se cambia fuera de la transacción: dentro, SQLite lo ignora
+            st.execute("PRAGMA foreign_keys = OFF");
+        }
+        conn.setAutoCommit(false);
+        // Si el rollback falla, la transacción puede seguir abierta. Entonces no hay que llamar a
+        // setAutoCommit(true): según JDBC (y sqlite-jdbc lo hace) eso haría COMMIT de lo pendiente.
+        // La conexión se cierra después en inicializar, y SQLite deshace la transacción abierta.
+        boolean transaccionCerrada = true;
+        try {
+            List<PrecioRedondeado> redondeados = redondearPrecios(conn);
+            Long contador = contadorDeIds(conn);
+
+            try (Statement st = conn.createStatement()) {
+                // Sin IF NOT EXISTS: una tabla sobrante con este nombre no se reutiliza
+                st.execute(tablaProductos("productos_nueva", false));
+                // Columnas nombradas una por una, no SELECT *. Los precios ya son enteros
+                // (redondearPrecios los dejó como 16.0), el CAST solo cambia el tipo.
+                st.execute("""
+                    INSERT INTO productos_nueva
+                        (id, nombre, precio, stock_actual, stock_minimo, categoria_id, proveedor_id)
+                    SELECT id, nombre, CAST(precio AS INTEGER), stock_actual, stock_minimo,
+                           categoria_id, proveedor_id
+                    FROM productos
+                    """);
+                st.execute("DROP TABLE productos");
+                despuesDeBorrarTablaVieja.run();
+                st.execute("ALTER TABLE productos_nueva RENAME TO productos");
+            }
+            restaurarContadorDeIds(conn, contador);
+
+            // Solo cancelan las referencias rotas que aparecieron con la migración
+            Set<String> nuevas = referenciasRotas(conn);
+            nuevas.removeAll(rotasAntes);
+            if (!nuevas.isEmpty()) {
+                throw new MigracionCanceladaException("Al rehacer la tabla de productos aparecieron "
+                        + nuevas.size() + " referencias rotas nuevas (por ejemplo: " + nuevas.iterator().next()
+                        + "). No se convirtieron los precios.");
+            }
+            conn.commit();
+            LOG.info("Precio de productos migrado a enteros (" + redondeados.size() + " redondeados).");
+            return redondeados;
+        } catch (SQLException | RuntimeException e) {
+            try {
+                conn.rollback();
+            } catch (SQLException errorRollback) {
+                e.addSuppressed(errorRollback);
+                transaccionCerrada = false;
+            }
+            throw e;
+        } finally {
+            if (transaccionCerrada) {
+                volverAModoNormal(conn);
+            }
+        }
+    }
+
+    // Después del commit o del rollback. Un fallo aquí no debe tapar el resultado (ni la lista de
+    // redondeados ni la excepción original): las demás conexiones abren con foreign_keys=on.
+    private static void volverAModoNormal(Connection conn) {
+        try {
+            conn.setAutoCommit(true);
+            try (Statement st = conn.createStatement()) {
+                st.execute("PRAGMA foreign_keys = ON");
+            }
+        } catch (SQLException e) {
+            LOG.log(Level.WARNING, "No se pudo volver a activar foreign_keys tras migrar el precio", e);
+        }
+    }
+
+    // Copia obligatoria antes de migrar, fuera de la rotación de las automáticas (que solo borra
+    // inventario-*.db). Si no se puede hacer, no se migra.
+    private static void guardarCopiaPrevia(Path copiaPrevia) {
+        if (copiaPrevia == null) {
+            throw new MigracionCanceladaException("No se indicó dónde guardar la copia previa a la conversión de precios.");
+        }
+        if (Files.exists(copiaPrevia)) {
+            LOG.info("La copia previa a la conversión de precios ya existía; no se sobrescribe: " + copiaPrevia);
+            return;
+        }
+        try {
+            Path carpetaCopia = copiaPrevia.toAbsolutePath().getParent();
+            if (carpetaCopia != null) {   // solo es null si la ruta es la raíz del disco
+                RutasApp.crearCarpetaPrivada(carpetaCopia);
+            }
+            CopiasSeguridad.copiar(getArchivo(), copiaPrevia);
+        } catch (IOException | SQLException | RuntimeException e) {
+            throw new MigracionCanceladaException("No se pudo guardar la copia de seguridad previa en "
+                    + copiaPrevia + ". Sin esa copia no se convierten los precios.", e);
+        }
+        LOG.info("Copia previa a la conversión de precios guardada en " + copiaPrevia);
+    }
+
+    // Cada referencia rota como "tabla fila N -> tabla padre (fk M)"
+    private static Set<String> referenciasRotas(Connection conn) throws SQLException {
+        Set<String> rotas = new LinkedHashSet<>();
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("PRAGMA foreign_key_check")) {
+            while (rs.next()) {
+                rotas.add(rs.getString("table") + " fila " + rs.getString("rowid") + " -> "
+                        + rs.getString("parent") + " (fk " + rs.getString("fkid") + ")");
+            }
+        }
+        return rotas;
+    }
+
+    // Las referencias rotas que ya estaban no las causa la migración ni la impiden: se registran
+    private static void avisarReferenciasRotasPrevias(Set<String> rotas) {
+        if (rotas.isEmpty()) {
+            return;
+        }
+        LOG.warning("La base ya tenía " + rotas.size() + " referencias rotas antes de convertir el precio;"
+                + " la conversión sigue y no las toca.");
+        rotas.stream().limit(20).forEach(r -> LOG.warning("Referencia rota previa: " + r));
+    }
+
+    private static boolean precioEsReal(Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("""
+                 SELECT count(*) FROM pragma_table_info('productos')
+                 WHERE name = 'precio' AND upper(type) = 'REAL'
+                 """)) {
+            return rs.next() && rs.getInt(1) > 0;
+        }
+    }
+
+    // El procedimiento oficial obliga a rehacer a mano los índices, triggers y vistas de la tabla.
+    // La app no crea ninguno; si alguien los agregó por fuera, mejor no adivinar y no migrar.
+    // Tampoco se sigue si ya existe algo llamado productos_nueva (el nombre de la tabla temporal).
+    private static void rechazarObjetosDeProductos(Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("""
+                 SELECT type, name FROM sqlite_master
+                 WHERE name = 'productos_nueva'
+                    OR (sql IS NOT NULL
+                        AND ((type IN ('index', 'trigger') AND tbl_name = 'productos')
+                             OR (type IN ('view', 'trigger') AND sql LIKE '%productos%')))
+                 ORDER BY type, name
+                 """)) {
+            if (rs.next()) {
+                throw new MigracionCanceladaException("La tabla de productos tiene objetos que la"
+                        + " aplicación no creó (" + rs.getString("type") + " \"" + rs.getString("name")
+                        + "\"). No se puede convertir el precio a guaraníes enteros sin rehacerlos a mano.");
+            }
+        }
+    }
+
+    // Redondea en la misma tabla los precios con decimales (de ,50 para arriba se sube) y
+    // devuelve cuáles cambiaron. Se leen con getDouble: getLong truncaría 15,99 a 15.
+    private static List<PrecioRedondeado> redondearPrecios(Connection conn) throws SQLException {
+        List<PrecioRedondeado> redondeados = new ArrayList<>();
+        BigDecimal maximo = BigDecimal.valueOf(Producto.MAX_PRECIO);
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery(
+                     "SELECT id, nombre, precio, typeof(precio) AS tipo FROM productos ORDER BY id")) {
+            while (rs.next()) {
+                int id = rs.getInt("id");
+                String nombre = rs.getString("nombre");
+                String tipo = rs.getString("tipo");
+                double precio = rs.getDouble("precio");
+                if (!("real".equals(tipo) || "integer".equals(tipo)) || !Double.isFinite(precio) || precio < 0) {
+                    throw precioInconvertible(id, nombre, "no es un número válido");
+                }
+                BigDecimal redondeado = BigDecimal.valueOf(precio).setScale(0, RoundingMode.HALF_UP);
+                if (redondeado.compareTo(maximo) > 0) {
+                    throw precioInconvertible(id, nombre, "supera el máximo de " + Moneda.formatear(Producto.MAX_PRECIO));
+                }
+                long nuevo = redondeado.longValueExact();
+                if (BigDecimal.valueOf(precio).compareTo(redondeado) != 0) {
+                    redondeados.add(new PrecioRedondeado(id, nombre, precio, nuevo));
+                }
+            }
+        }
+        // Se actualiza después de terminar la lectura, no mientras se recorre la misma tabla
+        try (PreparedStatement ps = conn.prepareStatement("UPDATE productos SET precio = ? WHERE id = ?")) {
+            for (PrecioRedondeado r : redondeados) {
+                ps.setLong(1, r.nuevo());
+                ps.setInt(2, r.id());
+                ps.executeUpdate();
+            }
+        }
+        return redondeados;
+    }
+
+    private static MigracionCanceladaException precioInconvertible(int id, String nombre, String motivo) {
+        return new MigracionCanceladaException("El precio del producto \"" + nombre + "\" (id " + id
+                + ") " + motivo + ".");
+    }
+
+    // AUTOINCREMENT guarda el último id usado en sqlite_sequence. Al borrar la tabla vieja se
+    // pierde, y la nueva lo calcularía con el id más alto que queda: si se había borrado el
+    // último producto, se reutilizaría su id. Por eso se guarda y se restaura.
+    private static Long contadorDeIds(Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT seq FROM sqlite_sequence WHERE name = 'productos'")) {
+            return rs.next() ? rs.getLong(1) : null;
+        }
+    }
+
+    private static void restaurarContadorDeIds(Connection conn, Long contador) throws SQLException {
+        if (contador == null) {
+            return;
+        }
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE sqlite_sequence SET seq = ? WHERE name = 'productos'")) {
+            ps.setLong(1, contador);
+            if (ps.executeUpdate() > 0) {
+                return;
+            }
+        }
+        try (PreparedStatement ps = conn.prepareStatement(
+                "INSERT INTO sqlite_sequence (name, seq) VALUES ('productos', ?)")) {
+            ps.setLong(1, contador);
+            ps.executeUpdate();
+        }
     }
 
 

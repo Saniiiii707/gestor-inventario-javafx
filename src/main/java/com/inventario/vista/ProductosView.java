@@ -3,6 +3,7 @@ package com.inventario.vista;
 import com.inventario.modelo.Categoria;
 import com.inventario.modelo.Producto;
 import com.inventario.modelo.Proveedor;
+import com.inventario.util.Moneda;
 import com.inventario.util.Validaciones;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,6 +19,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
@@ -80,9 +82,19 @@ public final class ProductosView extends VBox {
         colProveedor.setCellValueFactory(new PropertyValueFactory<>("proveedorNombre"));
         colProveedor.setPrefWidth(140);
 
-        TableColumn<Producto, Double> colPrecio = new TableColumn<>("Precio");
+        // El valor de la celda sigue siendo el número (para ordenar y exportar);
+        // solo cambia cómo se muestra: "12.500.000" (el "Gs." va solo en el encabezado)
+        // El título también es el encabezado del CSV, donde el número va sin "Gs."
+        TableColumn<Producto, Long> colPrecio = new TableColumn<>("Precio (Gs.)");
         colPrecio.setCellValueFactory(new PropertyValueFactory<>("precio"));
-        colPrecio.setPrefWidth(80);
+        colPrecio.setCellFactory(col -> new TableCell<>() {
+            @Override
+            protected void updateItem(Long precio, boolean vacia) {
+                super.updateItem(precio, vacia);
+                setText(vacia || precio == null ? null : Moneda.conPuntos(precio));
+            }
+        });
+        colPrecio.setPrefWidth(120);
 
         TableColumn<Producto, Integer> colStock = new TableColumn<>("Stock");
         colStock.setCellValueFactory(new PropertyValueFactory<>("stockActual"));
@@ -104,7 +116,7 @@ public final class ProductosView extends VBox {
         tabla.getSelectionModel().selectedItemProperty().addListener((obs, anterior, nuevo) -> {
             if (nuevo != null) {
                 campoNombre.setText(nuevo.getNombre());
-                campoPrecio.setText(String.valueOf(nuevo.getPrecio()));
+                campoPrecio.setText(Moneda.conPuntos(nuevo.getPrecio()));
                 campoStockMinimo.setText(String.valueOf(nuevo.getStockMinimo()));
                 seleccionarCategoria(nuevo.getCategoriaId());
                 seleccionarProveedor(nuevo.getProveedorId());
@@ -121,7 +133,7 @@ public final class ProductosView extends VBox {
 
         // --- Formulario ---
         campoNombre.setPromptText("Nombre");
-        campoPrecio.setPromptText("Precio");
+        campoPrecio.setPromptText("Precio (Gs.)");
         campoStockMinimo.setPromptText("Stock mínimo");
         comboCategoria.setPromptText("Categoría");
         comboProveedor.setValue(SIN_PROVEEDOR);
@@ -217,11 +229,11 @@ public final class ProductosView extends VBox {
             return true;
         }
         try {
-            double precio = Double.parseDouble(campoPrecio.getText().trim().replace(',', '.'));
+            long precio = Moneda.leerPrecio(campoPrecio.getText());
             int stockMinimo = Integer.parseInt(campoStockMinimo.getText().trim());
             return precio != seleccionado.getPrecio() || stockMinimo != seleccionado.getStockMinimo();
-        } catch (NumberFormatException e) {
-            return true; // si lo escrito no es un número válido, cuenta como cambio
+        } catch (IllegalArgumentException e) {
+            return true; // si lo escrito no es un número válido, cuenta como cambio (incluye NumberFormatException)
         }
     }
 
