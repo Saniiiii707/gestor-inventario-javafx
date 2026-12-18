@@ -22,6 +22,7 @@ public final class CambiarContrasenaView extends VBox {
     private final CheckBox chkMostrar = new CheckBox("Mostrar contraseñas nuevas");
     private final Button btnCambiar = new Button("Cambiar contraseña");
     private final Button btnCancelar = new Button();
+    private final Label reglas = new Label();   // la política vigente: la pone el controlador
 
     public CambiarContrasenaView() {
         super(10);
@@ -31,6 +32,9 @@ public final class CambiarContrasenaView extends VBox {
         titulo.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
         explicacion.setWrapText(true);
         explicacion.setMinHeight(USE_PREF_SIZE);
+        reglas.setWrapText(true);
+        reglas.setMinHeight(USE_PREF_SIZE);
+        reglas.setStyle("-fx-text-fill: gray;");
 
         // Una casilla para las dos contraseñas nuevas; la actual tiene su propio botón
         campoNueva.mostrarProperty().bindBidirectional(chkMostrar.selectedProperty());
@@ -42,7 +46,7 @@ public final class CambiarContrasenaView extends VBox {
 
         // El formulario tiene un ancho máximo y queda centrado, aunque la ventana se maximice
         VBox contenido = new VBox(10, titulo, explicacion, campoActual, campoNueva, campoRepetir,
-                chkMostrar, btnCambiar, btnCancelar);
+                chkMostrar, reglas, btnCambiar, btnCancelar);
         contenido.setAlignment(Pos.CENTER);
         contenido.setMaxWidth(ANCHO_FORMULARIO);
         getChildren().add(contenido);
@@ -66,6 +70,7 @@ public final class CambiarContrasenaView extends VBox {
         }
     }
 
+    public void setReglas(String texto) { reglas.setText(texto); }
     public String getActual() { return campoActual.getText(); }
     public String getNueva() { return campoNueva.getText(); }
     public String getRepeticion() { return campoRepetir.getText(); }

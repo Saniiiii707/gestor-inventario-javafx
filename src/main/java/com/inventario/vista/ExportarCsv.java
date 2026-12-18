@@ -24,13 +24,12 @@ final class ExportarCsv {
 
     private ExportarCsv() {}
 
-    static <T> Button crearBoton(TableView<T> tabla, String nombreSugerido) {
-        Button boton = new Button("Exportar CSV");
-        boton.setOnAction(e -> exportar(tabla, nombreSugerido));
-        return boton;
+    // El botón no trae acción: la pone el controlador, que primero comprueba el permiso
+    static Button crearBoton() {
+        return new Button("Exportar CSV");
     }
 
-    private static <T> void exportar(TableView<T> tabla, String nombreSugerido) {
+    static <T> void exportar(TableView<T> tabla, String nombreSugerido) {
         if (tabla.getItems().isEmpty()) {
             Mensajes.mostrar(Alert.AlertType.WARNING, "No hay filas para exportar.");
             return;
@@ -42,6 +41,11 @@ final class ExportarCsv {
         File archivo = selector.showSaveDialog(tabla.getScene().getWindow());
         if (archivo == null) {
             return; // canceló
+        }
+        // Si la sesión se cerró por inactividad con el diálogo abierto, la tabla ya no está en la
+        // ventana (se volvió al login): no se exporta nada
+        if (tabla.getScene() == null || tabla.getScene().getWindow() == null) {
+            return;
         }
         if (!archivo.getName().toLowerCase(Locale.ROOT).endsWith(".csv")) {
             archivo = new File(archivo.getPath() + ".csv");

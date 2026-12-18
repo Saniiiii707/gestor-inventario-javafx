@@ -18,6 +18,7 @@ public final class ConfiguracionInicialView extends VBox {
     private final CampoContrasena campoRepetir = new CampoContrasena("Repetir contraseña", false);
     private final CheckBox chkMostrar = new CheckBox("Mostrar contraseñas");
     private final Button btnCrear = new Button("Crear administrador");
+    private final Label reglas = new Label();   // la política vigente: la pone el controlador
 
     public ConfiguracionInicialView() {
         super(10);
@@ -31,7 +32,6 @@ public final class ConfiguracionInicialView extends VBox {
                 + "Crea la cuenta de administrador para empezar.");
         explicacion.setWrapText(true);
         explicacion.setMinHeight(USE_PREF_SIZE);
-        Label reglas = new Label("Contraseña: al menos 8 caracteres. Mejor una frase larga que una palabra rara.");
         reglas.setWrapText(true);
         reglas.setMinHeight(USE_PREF_SIZE);
         reglas.setStyle("-fx-text-fill: gray;");
@@ -62,6 +62,7 @@ public final class ConfiguracionInicialView extends VBox {
 
     // --- Lo que el controlador puede pedirle a la vista ---
 
+    public void setReglas(String texto) { reglas.setText(texto); }
     public String getUsuarioIngresado() { return campoUsuario.getText(); }
     public String getContrasenaIngresada() { return campoContrasena.getText(); }
     public String getRepeticionIngresada() { return campoRepetir.getText(); }

@@ -41,6 +41,7 @@ public final class ProductosView extends VBox {
 
     private final FilteredList<Producto> productosFiltrados = new FilteredList<>(productos);
     private final SortedList<Producto> productosOrdenados = new SortedList<>(productosFiltrados);
+    private final Button btnExportar = ExportarCsv.crearBoton();   // solo ADMIN (lo decide el controlador)
     private final TableView<Producto> tabla = new TableView<>(productosOrdenados);
     private final TextField campoFiltro = new TextField();
     private final CheckBox chkStockBajo = new CheckBox("Solo stock bajo");
@@ -184,7 +185,7 @@ public final class ProductosView extends VBox {
         HBox botones = new HBox(10, btnAgregar, btnActualizar, btnEliminar, btnLimpiar);
 
         formulario.getChildren().addAll(fila1, fila2, botones);
-        HBox filaFiltros = new HBox(10, campoFiltro, chkStockBajo, ExportarCsv.crearBoton(tabla, "productos"));
+        HBox filaFiltros = new HBox(10, campoFiltro, chkStockBajo, btnExportar);
         filaFiltros.setAlignment(Pos.CENTER_LEFT);
         getChildren().addAll(lblAlerta, formulario, filaFiltros, tabla);
     }
@@ -256,6 +257,16 @@ public final class ProductosView extends VBox {
     }
 
     // --- Lo que el controlador puede pedirle a la vista ---
+
+    public void setExportarVisible(boolean visible) {
+        btnExportar.setVisible(visible);
+        btnExportar.setManaged(visible);   // oculto, no ocupa lugar
+    }
+
+    public void setOnExportar(Runnable accion) { btnExportar.setOnAction(e -> accion.run()); }
+
+    // Guarda las filas visibles en un CSV (el controlador ya comprobó el permiso)
+    public void exportarCsv() { ExportarCsv.exportar(tabla, "productos"); }
 
 
     // Solo lectura: oculta el formulario sin dejar el hueco; la tabla y la alerta siguen visibles

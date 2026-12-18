@@ -5,9 +5,11 @@ import com.inventario.controlador.CategoriasController;
 import com.inventario.controlador.ConfiguracionInicialController;
 import com.inventario.controlador.LoginController;
 import com.inventario.controlador.MovimientosController;
+import com.inventario.controlador.ParametrosController;
 import com.inventario.controlador.ProductosController;
 import com.inventario.controlador.ProveedoresController;
 import com.inventario.controlador.UsuariosController;
+import com.inventario.dao.ConfiguracionDAO;
 import com.inventario.dao.CopiasSeguridad;
 import com.inventario.dao.Database;
 import com.inventario.dao.MigracionCanceladaException;
@@ -20,6 +22,8 @@ import com.inventario.vista.ConfiguracionInicialView;
 import com.inventario.vista.LoginView;
 import com.inventario.vista.Mensajes;
 import com.inventario.vista.MovimientosView;
+import com.inventario.vista.ParametrosView;
+import com.inventario.vista.VigilanteInactividad;
 import com.inventario.vista.ProductosView;
 import com.inventario.vista.ProveedoresView;
 import com.inventario.util.Registro;
@@ -49,12 +53,19 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 
 public class App extends Application {
 
     private static final Logger LOG = Logger.getLogger(App.class.getName());
 
     private Stage stage; // una sola ventana: se cambia su contenido (escena) según la etapa
+
+    // Sesión: cada vez que se vuelve al login, el número cambia. Lo que quedó pendiente de una
+    // sesión anterior (un diálogo de archivo abierto, un "volver" de otra pantalla) lo compara
+    // y no hace nada si la sesión ya terminó.
+    private int numeroSesion;
+    private VigilanteInactividad vigilante;
 
     @Override
     public void start(Stage stage) {
@@ -170,13 +181,21 @@ public class App extends Application {
     }
 
     // Solo ADMIN: guarda una copia de la base donde elija (por ejemplo, un pendrive)
-    private void guardarCopiaDeSeguridad() {
+    private void guardarCopiaDeSeguridad(Usuario usuario) {
+        // Defensa en profundidad: el botón solo existe para quien puede, pero se vuelve a comprobar
+        if (!usuario.puedeHacerCopiasDeSeguridad()) {
+            Mensajes.mostrar(Alert.AlertType.WARNING, "No tienes permiso para hacer copias de seguridad.");
+            return;
+        }
+        int sesion = numeroSesion;
         FileChooser selector = new FileChooser();
         selector.setTitle("Guardar copia de seguridad");
         selector.setInitialFileName("inventario-copia-" + LocalDateTime.now().format(CopiasSeguridad.SELLO) + ".db");
         selector.getExtensionFilters().add(new FileChooser.ExtensionFilter("Base de datos SQLite (*.db)", "*.db"));
         File elegido = selector.showSaveDialog(stage);
-        if (elegido == null) {
+        // El diálogo de archivos es del sistema y el cierre por inactividad no puede cerrarlo:
+        // si la sesión terminó mientras estaba abierto, no se guarda nada
+        if (elegido == null || sesion != numeroSesion) {
             return;
         }
 
@@ -198,12 +217,23 @@ public class App extends Application {
 
     private void mostrarConfiguracionInicial() {
         ConfiguracionInicialView vista = new ConfiguracionInicialView();
-        new ConfiguracionInicialController(vista, this::mostrarVentanaPrincipal);
+        new ConfiguracionInicialController(vista, admin -> {
+            empezarSesion();
+            mostrarVentanaPrincipal(admin);
+        });
         stage.setScene(new Scene(vista, 380, 520));
     }
 
     private void mostrarLogin() {
+        mostrarLogin(null);
+    }
+
+    private void mostrarLogin(String aviso) {
+        terminarSesion();
         LoginView vista = new LoginView();
+        if (aviso != null) {
+            vista.setAviso(aviso);
+        }
         new LoginController(vista, this::alIniciarSesion);
         stage.setScene(new Scene(vista, 340, 260));
         stage.setTitle("Gestor de inventario");
@@ -211,8 +241,35 @@ public class App extends Application {
         stage.centerOnScreen();
     }
 
+    // Desde que alguien entra (incluida la pantalla de cambio obligatorio) hasta que vuelve al login
+    private void empezarSesion() {
+        int minutos = new ConfiguracionDAO().leer().minutosInactividad();
+        vigilante = new VigilanteInactividad(stage, Duration.minutes(minutos),
+                () -> mostrarLogin("La sesión se cerró por inactividad. Vuelve a iniciar sesión."));
+        vigilante.iniciar();
+    }
+
+    private void terminarSesion() {
+        if (vigilante != null) {
+            vigilante.detener();
+            vigilante = null;
+        }
+        numeroSesion++;
+    }
+
+    // Envuelve una acción para que solo se ejecute si sigue la misma sesión
+    private Runnable soloEnEstaSesion(Runnable accion) {
+        int sesion = numeroSesion;
+        return () -> {
+            if (sesion == numeroSesion) {
+                accion.run();
+            }
+        };
+    }
+
     // Si un administrador eligió su contraseña, primero tiene que cambiarla
     private void alIniciarSesion(Usuario usuario) {
+        empezarSesion();
         if (new UsuarioDAO().debeCambiarContrasena(usuario.getId())) {
             mostrarCambioContrasena(usuario, true);
         } else {
@@ -222,8 +279,9 @@ public class App extends Application {
 
     private void mostrarCambioContrasena(Usuario usuario, boolean obligatorio) {
         Scene anterior = stage.getScene();   // en modo voluntario, se vuelve exactamente a donde estaba
-        Runnable alTerminar = obligatorio ? () -> mostrarVentanaPrincipal(usuario) : () -> volverA(anterior);
-        Runnable alCancelar = obligatorio ? this::mostrarLogin : () -> volverA(anterior);
+        Runnable alTerminar = soloEnEstaSesion(
+                obligatorio ? () -> mostrarVentanaPrincipal(usuario) : () -> volverA(anterior));
+        Runnable alCancelar = soloEnEstaSesion(obligatorio ? this::mostrarLogin : () -> volverA(anterior));
 
         CambiarContrasenaView vista = new CambiarContrasenaView();
         new CambiarContrasenaController(vista, usuario, obligatorio, alTerminar, alCancelar);
@@ -281,6 +339,16 @@ public class App extends Application {
             recargarAlEntrar(tabUsuarios, usuariosController::recargar);
         }
 
+        // Parámetros: solo quien puede cambiarlos. Para el resto, la pestaña ni siquiera existe.
+        if (usuario.puedeCambiarParametros()) {
+            ParametrosView parametrosView = new ParametrosView();
+            ParametrosController parametrosController = new ParametrosController(parametrosView, usuario);
+            Tab tabParametros = new Tab("Parámetros", parametrosView);
+            tabParametros.setClosable(false);
+            pestanas.getTabs().add(tabParametros);
+            recargarAlEntrar(tabParametros, parametrosController::recargar);
+        }
+
         BorderPane raiz = new BorderPane(pestanas);   // las pestañas en el centro
         raiz.setTop(crearBarraSesion(usuario));       // la barra arriba
         stage.setScene(new Scene(raiz, 820, 520));
@@ -308,7 +376,7 @@ public class App extends Application {
         HBox barra = new HBox(10, lblSesion, espacio);
         if (usuario.puedeHacerCopiasDeSeguridad()) {
             Button btnCopia = new Button("Copia de seguridad");
-            btnCopia.setOnAction(e -> guardarCopiaDeSeguridad());
+            btnCopia.setOnAction(e -> guardarCopiaDeSeguridad(usuario));
             barra.getChildren().add(btnCopia);
         }
         barra.getChildren().addAll(btnCambiar, btnCerrar);

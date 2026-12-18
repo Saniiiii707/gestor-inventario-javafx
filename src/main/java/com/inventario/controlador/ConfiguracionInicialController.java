@@ -1,5 +1,6 @@
 package com.inventario.controlador;
 
+import com.inventario.dao.ConfiguracionDAO;
 import com.inventario.dao.UsuarioDAO;
 import com.inventario.modelo.Rol;
 import com.inventario.modelo.Usuario;
@@ -18,6 +19,7 @@ public class ConfiguracionInicialController {
         this.vista = vista;
         this.alCrear = alCrear;
         vista.setOnCrear(this::crear);
+        vista.setReglas(new ConfiguracionDAO().leer().describirPolitica());
     }
 
     private void crear() {
@@ -34,7 +36,7 @@ public class ConfiguracionInicialController {
         // b) Contraseñas: iguales entre sí y válidas (el DAO las vuelve a validar). Si fallan, se borran solo ellas
         String contrasena = vista.getContrasenaIngresada();
         if (!ValidacionContrasena.contrasenaAceptada(contrasena, vista.getRepeticionIngresada(),
-                vista::limpiarContrasenas)) {
+                admin.getUsername(), vista::limpiarContrasenas)) {
             return;
         }
 

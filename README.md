@@ -23,8 +23,9 @@ Aplicación de escritorio para controlar el inventario de pequeñas y medianas e
 - **Kardex:** cada movimiento guarda el stock anterior y el resultante.
 - **Alertas de stock bajo:** filas resaltadas y contador en la pantalla de productos; resumen en vivo antes de registrar un movimiento.
 - **Búsqueda y filtros:** buscadores en los desplegables y filtros en las tablas que no distinguen mayúsculas ni tildes ("cafe" encuentra "Café"). Productos por nombre, categoría o solo los de stock bajo; movimientos por rango de fechas, producto y tipo.
-- **Exportación a CSV:** las tablas de productos y movimientos se exportan con sus filtros, listas para abrir en Excel.
-- **Usuarios y roles:** inicio de sesión, roles ADMIN y VENDEDOR, gestión de usuarios (crear, cambiar rol, desactivar y restablecer contraseña), cambio de la propia contraseña y cierre de sesión.
+- **Exportación a CSV (solo ADMIN):** las tablas de productos y movimientos se exportan con sus filtros, listas para abrir en Excel.
+- **Usuarios y roles:** inicio de sesión, roles ADMIN y VENDEDOR, gestión de usuarios (crear, cambiar rol, fecha de vencimiento, desactivar y restablecer contraseña), cambio de la propia contraseña y cierre de sesión.
+- **Parámetros de seguridad (ADMIN):** política de contraseñas y minutos de inactividad antes de cerrar la sesión.
 
 ## Decisiones de diseño
 
@@ -63,7 +64,10 @@ WHERE stock_resultante - stock_anterior <>
 - **Contraseñas con BCrypt** (costo 12): se guarda solo un hash lento con sal aleatoria, nunca la contraseña.
 - **Sin credenciales por defecto:** el primer administrador se crea en la primera ejecución; no existe un `admin/admin`.
 - **Login sin filtraciones:** el mismo mensaje y el mismo tiempo de respuesta para todos los fallos, así no se puede saber qué usuarios existen.
-- **Reglas de contraseña según NIST:** mínimo 8 caracteres, sin exigir símbolos; máximo 72 bytes por el límite de BCrypt.
+- **Reglas de contraseña según NIST SP 800-63B-4:** por defecto, mínimo 15 caracteres y sin exigir tipos de caracteres; máximo 72 bytes por el límite de BCrypt. Se rechazan las contraseñas muy comunes (lista incluida en la app) y la igual al nombre de usuario, explicando el motivo.
+- **Política configurable:** en la pestaña Parámetros el ADMIN puede subir el mínimo (de 8 a 64) y exigir mayúsculas, minúsculas, números o símbolos. Vale para las contraseñas que se elijan desde ese momento.
+- **Vencimiento de cuentas:** el ADMIN puede poner una fecha de vencimiento a cualquier cuenta. Al pasar esa fecha la cuenta se desactiva hasta que un ADMIN la renueve. Siempre queda al menos un ADMIN activo y sin vencimiento.
+- **Cierre por inactividad:** sin usar el teclado ni el ratón durante el tiempo configurado (15 minutos por defecto), la sesión se cierra, se cierran los diálogos abiertos y se vuelve al inicio de sesión.
 - **Bloqueo temporal:** 5 intentos fallidos bloquean la cuenta 5 minutos.
 - **Registro de accesos:** cada intento de inicio de sesión queda auditado, nunca con la contraseña. Si no se puede registrar, no se entra.
 - **Control de acceso por rol:** los permisos se definen en un solo lugar (`Usuario`) y se comprueban en los controladores, no solo ocultando botones. Las pantallas sin permiso ni siquiera se crean.
@@ -88,6 +92,9 @@ mvn clean javafx:run
 ```
 
 En la primera ejecución, la aplicación pide crear la cuenta de administrador.
+
+Para usar la aplicación (cuentas, roles, vencimientos y parámetros de seguridad), ver la
+[guía de usuario](docs/guia-de-usuario.md).
 
 ### Dónde se guardan los datos
 

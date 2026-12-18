@@ -1,4 +1,5 @@
 package com.inventario.util;
+import com.inventario.modelo.Parametros;
 import java.text.Normalizer;
 import java.util.Locale;
 import java.nio.charset.StandardCharsets;
@@ -60,14 +61,45 @@ public class Validaciones {
     }
 
 
-    public static String contrasenaValida(String texto) {
-        if (texto == null || texto.isBlank() || texto.length() < 8) {
-            throw new IllegalArgumentException("La contraseña debe tener al menos 8 caracteres.");
+    // Comprueba una contraseña nueva contra la política vigente (pestaña Parámetros).
+    // Cada rechazo explica el motivo, como pide el NIST SP 800-63B-4.
+    // username es el de la cuenta a la que pertenece la contraseña (puede ser null).
+    public static String contrasenaValida(String texto, Parametros politica, String username) {
+        // Se cuentan caracteres (code points), no unidades de UTF-16: un emoji cuenta como uno
+        if (texto == null || texto.isBlank()
+                || texto.codePointCount(0, texto.length()) < politica.largoMinimo()) {
+            throw new IllegalArgumentException(
+                "La contraseña debe tener al menos " + politica.largoMinimo() + " caracteres.");
         }
         if (texto.getBytes(StandardCharsets.UTF_8).length > Contrasenas.MAX_BYTES) {
             throw new IllegalArgumentException(
                 "La contraseña es demasiado larga (máximo " + Contrasenas.MAX_BYTES + " caracteres; la ñ y las letras con tilde cuentan doble).");
         }
+        if (politica.exigirMayuscula() && texto.codePoints().noneMatch(Character::isUpperCase)) {
+            throw new IllegalArgumentException("La contraseña debe tener al menos una letra mayúscula.");
+        }
+        if (politica.exigirMinuscula() && texto.codePoints().noneMatch(Character::isLowerCase)) {
+            throw new IllegalArgumentException("La contraseña debe tener al menos una letra minúscula.");
+        }
+        if (politica.exigirNumero() && texto.codePoints().noneMatch(Character::isDigit)) {
+            throw new IllegalArgumentException("La contraseña debe tener al menos un número.");
+        }
+        if (politica.exigirSimbolo() && texto.codePoints().noneMatch(Validaciones::esSimbolo)) {
+            throw new IllegalArgumentException(
+                "La contraseña debe tener al menos un símbolo, por ejemplo ! ? # - _ (los espacios no cuentan).");
+        }
+        if (username != null && normalizarNombre(texto).equals(normalizarNombre(username))) {
+            throw new IllegalArgumentException("La contraseña no puede ser igual al nombre de usuario.");
+        }
+        if (ContrasenasComunes.contiene(texto)) {
+            throw new IllegalArgumentException(
+                "Esa contraseña es muy común y está en la lista de contraseñas prohibidas. Elige otra.");
+        }
         return texto;
+    }
+
+    // Símbolo: lo que no es letra, número ni espacio
+    private static boolean esSimbolo(int c) {
+        return !Character.isLetterOrDigit(c) && !Character.isWhitespace(c);
     }
 }

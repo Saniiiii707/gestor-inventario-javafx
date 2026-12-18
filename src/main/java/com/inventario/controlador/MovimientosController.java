@@ -24,6 +24,8 @@ public final class MovimientosController {
         this.vista = vista;
         this.usuario = usuario;
         vista.setOnRegistrar(this::registrar);
+        vista.setExportarVisible(usuario.puedeExportar());
+        vista.setOnExportar(this::exportar);
 
         // Solo se ofrecen los tipos que este usuario puede registrar (la regla vive en Usuario)
         List<TipoMovimiento> permitidos = new ArrayList<>();
@@ -35,6 +37,15 @@ public final class MovimientosController {
         vista.setTiposPermitidos(permitidos);
 
         recargar();
+    }
+
+    // Aunque la vista oculte el botón, se vuelve a comprobar aquí
+    private void exportar() {
+        if (!usuario.puedeExportar()) {
+            Mensajes.mostrar(Alert.AlertType.WARNING, "No tienes permiso para exportar.");
+            return;
+        }
+        vista.exportarCsv();
     }
 
     public void recargar() {

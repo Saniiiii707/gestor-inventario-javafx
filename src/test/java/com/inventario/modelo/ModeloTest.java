@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.LocalDate;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -140,6 +141,8 @@ class ModeloTest {
             assertTrue(admin.puedeEditarCatalogo());
             assertTrue(admin.puedeGestionarUsuarios());
             assertTrue(admin.puedeHacerCopiasDeSeguridad());
+            assertTrue(admin.puedeCambiarParametros());
+            assertTrue(admin.puedeExportar());
             assertTrue(admin.puedeRegistrar(TipoMovimiento.AJUSTE));
         }
 
@@ -149,6 +152,8 @@ class ModeloTest {
             assertFalse(vendedor.puedeEditarCatalogo());
             assertFalse(vendedor.puedeGestionarUsuarios());
             assertFalse(vendedor.puedeHacerCopiasDeSeguridad());
+            assertFalse(vendedor.puedeCambiarParametros());
+            assertFalse(vendedor.puedeExportar());
             assertFalse(vendedor.puedeRegistrar(TipoMovimiento.AJUSTE));
             assertTrue(vendedor.puedeRegistrar(TipoMovimiento.ENTRADA));
             assertTrue(vendedor.puedeRegistrar(TipoMovimiento.SALIDA));
@@ -157,6 +162,61 @@ class ModeloTest {
         @Test
         void rolObligatorio() {
             assertThrows(IllegalArgumentException.class, () -> new Usuario("juan", null));
+        }
+
+        // La cuenta sirve hasta el día de vencimiento inclusive
+        @Test
+        void vencimiento() {
+            LocalDate hoy = LocalDate.of(2026, 12, 18);
+            assertFalse(vendedor.estaVencida(hoy));   // sin fecha: no vence
+            vendedor.setVenceEl(hoy);
+            assertFalse(vendedor.estaVencida(hoy));
+            assertTrue(vendedor.estaVencida(hoy.plusDays(1)));
+        }
+    }
+
+    @Nested
+    class ParametrosTest {
+
+        @Test
+        void valoresPorDefectoSegunNist() {
+            Parametros p = Parametros.porDefecto();
+            assertEquals(15, p.largoMinimo());
+            assertFalse(p.exigirMayuscula() || p.exigirMinuscula() || p.exigirNumero() || p.exigirSimbolo());
+            assertEquals(15, p.minutosInactividad());
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = {8, 64})
+        void largoMinimoEnLosBordes(int largo) {
+            assertEquals(largo, new Parametros(largo, false, false, false, false, 15).largoMinimo());
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = {7, 65, 0, -1})
+        void largoMinimoFueraDeRango(int largo) {
+            assertThrows(IllegalArgumentException.class, () -> new Parametros(largo, false, false, false, false, 15));
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = {1, 120})
+        void minutosEnLosBordes(int minutos) {
+            assertEquals(minutos, new Parametros(15, false, false, false, false, minutos).minutosInactividad());
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = {0, 121, -5})
+        void minutosFueraDeRango(int minutos) {
+            assertThrows(IllegalArgumentException.class, () -> new Parametros(15, false, false, false, false, minutos));
+        }
+
+        @Test
+        void describirPolitica() {
+            assertEquals("Contraseña: al menos 15 caracteres. Mejor una frase larga que una palabra rara.",
+                    Parametros.porDefecto().describirPolitica());
+            assertEquals("Contraseña: al menos 10 caracteres, con una mayúscula, un número. "
+                    + "Mejor una frase larga que una palabra rara.",
+                    new Parametros(10, true, false, true, false, 15).describirPolitica());
         }
     }
 }

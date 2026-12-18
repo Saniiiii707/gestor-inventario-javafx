@@ -98,4 +98,12 @@
         </Or>
         <Bug pattern="EI_EXPOSE_REP2"/>
     </Match>
+
+    <!-- VigilanteInactividad guarda la ventana principal para saber cuál no cerrar al vencer
+         la sesión (compara la identidad de la ventana). Una ventana no se puede copiar y la
+         referencia compartida es lo buscado (paso 4, 2026-12-18). -->
+    <Match>
+        <Class name="com.inventario.vista.VigilanteInactividad"/>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
 </FindBugsFilter>

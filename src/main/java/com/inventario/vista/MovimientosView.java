@@ -31,6 +31,7 @@ public final class MovimientosView extends VBox {
 
     private final FilteredList<Movimiento> movimientosFiltrados = new FilteredList<>(movimientos);
     private final SortedList<Movimiento> movimientosOrdenados = new SortedList<>(movimientosFiltrados);
+    private final Button btnExportar = ExportarCsv.crearBoton();   // solo ADMIN (lo decide el controlador)
     private final TableView<Movimiento> tabla = new TableView<>(movimientosOrdenados);
     private final DatePicker filtroDesde = new DatePicker();
     private final DatePicker filtroHasta = new DatePicker();
@@ -126,11 +127,21 @@ public final class MovimientosView extends VBox {
         HBox filaDatos = new HBox(10, buscarProducto, comboProducto, comboTipo, campoCantidad);
         HBox filaDescripcion = new HBox(10, campoDescripcion, btnRegistrar);
         HBox filaFiltros = new HBox(10, filtroDesde, filtroHasta, filtroProducto, filtroTipo, btnQuitarFiltros,
-                ExportarCsv.crearBoton(tabla, "movimientos"));
+                btnExportar);
         getChildren().addAll(filaDatos, lblResumen, filaDescripcion, filaFiltros, tabla);
     }
 
     // --- Lo que el controlador puede pedirle a la vista ---
+
+    public void setExportarVisible(boolean visible) {
+        btnExportar.setVisible(visible);
+        btnExportar.setManaged(visible);   // oculto, no ocupa lugar
+    }
+
+    public void setOnExportar(Runnable accion) { btnExportar.setOnAction(e -> accion.run()); }
+
+    // Guarda las filas visibles en un CSV (el controlador ya comprobó el permiso)
+    public void exportarCsv() { ExportarCsv.exportar(tabla, "movimientos"); }
 
     // Tipos que se ofrecen en el desplegable (según los permisos de quien inició sesión)
     public void setTiposPermitidos(List<TipoMovimiento> tipos) {

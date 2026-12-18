@@ -142,7 +142,21 @@ public class Database{
                     'BLOQUEO_ACTIVADO', 'CUENTA_BLOQUEADA', 'CUENTA_INACTIVA', 'USUARIO_INEXISTENTE')),
                 FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
             )
+            """,
+            // Paso 4 (Seguridad I): parámetros de seguridad. Una sola fila (id = 1); los CHECK
+            // repiten los rangos de Parametros para que tampoco se puedan romper editando la base.
             """
+            CREATE TABLE IF NOT EXISTS configuracion (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                largo_minimo INTEGER NOT NULL DEFAULT 15 CHECK (largo_minimo BETWEEN 8 AND 64),
+                exigir_mayuscula INTEGER NOT NULL DEFAULT 0 CHECK (exigir_mayuscula IN (0, 1)),
+                exigir_minuscula INTEGER NOT NULL DEFAULT 0 CHECK (exigir_minuscula IN (0, 1)),
+                exigir_numero INTEGER NOT NULL DEFAULT 0 CHECK (exigir_numero IN (0, 1)),
+                exigir_simbolo INTEGER NOT NULL DEFAULT 0 CHECK (exigir_simbolo IN (0, 1)),
+                minutos_inactividad INTEGER NOT NULL DEFAULT 15 CHECK (minutos_inactividad BETWEEN 1 AND 120)
+            )
+            """,
+            "INSERT OR IGNORE INTO configuracion (id) VALUES (1)"
         );
 
         try (Connection conn = getConnection();
@@ -162,6 +176,11 @@ public class Database{
             agregarColumnaSiFalta(conn, "usuarios", "bloqueado_hasta", "TEXT");
             agregarColumnaSiFalta(conn, "usuarios", "debe_cambiar_contrasena",
                     "INTEGER NOT NULL DEFAULT 0 CHECK (debe_cambiar_contrasena IN (0, 1))");
+            // Paso 4: fecha de vencimiento de la cuenta (AAAA-MM-DD; NULL = no vence).
+            // date(x) IS x solo se cumple con una fecha válida escrita en ese formato. Con "=" no
+            // serviría: date('31/12/2027') da NULL, y un CHECK que da NULL se considera cumplido.
+            agregarColumnaSiFalta(conn, "usuarios", "vence_el",
+                    "TEXT CHECK (vence_el IS NULL OR vence_el IS date(vence_el))");
 
             List<PrecioRedondeado> redondeados =
                     migrarPrecioAEnteros(conn, copiaAntesDeMigrarPrecio, despuesDeBorrarTablaVieja);

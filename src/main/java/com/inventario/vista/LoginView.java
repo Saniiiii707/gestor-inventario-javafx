@@ -14,6 +14,7 @@ public final class LoginView extends VBox {
     private final TextField campoUsuario = new TextField();
     private final CampoContrasena campoContrasena = new CampoContrasena("Contraseña");
     private final Button btnEntrar = new Button("Entrar");
+    private final Label aviso = new Label();   // por ejemplo, "la sesión se cerró por inactividad"
 
     public LoginView() {
         super(10);
@@ -27,16 +28,26 @@ public final class LoginView extends VBox {
         campoUsuario.setPromptText("Usuario");
         btnEntrar.setDefaultButton(true);           // Enter equivale a hacer clic en Entrar
         btnEntrar.setMaxWidth(Double.MAX_VALUE);    // botón del ancho del formulario
+        aviso.setWrapText(true);
+        aviso.setStyle("-fx-text-fill: #b35900;");
+        aviso.setVisible(false);
+        aviso.setManaged(false);                    // sin aviso no ocupa lugar
 
         // El formulario tiene un ancho máximo y queda centrado, aunque la ventana se maximice
         VBox contenido = new VBox(10);
         contenido.setAlignment(Pos.CENTER);
         contenido.setMaxWidth(ANCHO_FORMULARIO);
-        contenido.getChildren().addAll(titulo, subtitulo, campoUsuario, campoContrasena, btnEntrar);
+        contenido.getChildren().addAll(titulo, subtitulo, aviso, campoUsuario, campoContrasena, btnEntrar);
         getChildren().add(contenido);
     }
 
     // --- Lo que el controlador puede pedirle a la vista ---
+
+    public void setAviso(String texto) {
+        aviso.setText(texto);
+        aviso.setVisible(true);
+        aviso.setManaged(true);
+    }
 
     public String getUsuarioIngresado() { return campoUsuario.getText(); }
     public String getContrasenaIngresada() { return campoContrasena.getText(); }

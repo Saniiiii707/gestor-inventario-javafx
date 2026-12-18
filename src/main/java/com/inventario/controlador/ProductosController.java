@@ -27,6 +27,8 @@ public final class ProductosController {
         vista.setOnAgregar(this::agregar);
         vista.setOnActualizar(this::actualizar);
         vista.setOnEliminar(this::eliminar);
+        vista.setExportarVisible(usuario.puedeExportar());
+        vista.setOnExportar(this::exportar);
         recargar();
     }
 
@@ -37,6 +39,15 @@ public final class ProductosController {
         List<Producto> lista = productoDAO.listar();
         vista.setProductos(lista);
         vista.setAlertaStockBajo(lista.stream().filter(Producto::tieneStockBajo).count());
+    }
+
+    // Aunque la vista oculte el botón, se vuelve a comprobar aquí
+    private void exportar() {
+        if (!usuario.puedeExportar()) {
+            Mensajes.mostrar(Alert.AlertType.WARNING, "No tienes permiso para exportar.");
+            return;
+        }
+        vista.exportarCsv();
     }
 
     // Aunque la vista oculte el formulario, se vuelve a comprobar aquí

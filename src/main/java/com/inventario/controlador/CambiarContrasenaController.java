@@ -1,5 +1,6 @@
 package com.inventario.controlador;
 
+import com.inventario.dao.ConfiguracionDAO;
 import com.inventario.dao.ContrasenaIncorrectaException;
 import com.inventario.dao.UsuarioDAO;
 import com.inventario.modelo.Usuario;
@@ -20,6 +21,7 @@ public class CambiarContrasenaController {
         this.sesion = sesion;
         this.alTerminar = alTerminar;
         vista.setModoObligatorio(obligatorio);
+        vista.setReglas(new ConfiguracionDAO().leer().describirPolitica());
         vista.setOnCambiar(this::cambiar);
         vista.setOnCancelar(alCancelar);
     }
@@ -32,7 +34,8 @@ public class CambiarContrasenaController {
         }
         // b) Las nuevas: iguales entre sí y válidas. Si fallan, se limpian solo ellas.
         String nueva = vista.getNueva();
-        if (!ValidacionContrasena.contrasenaAceptada(nueva, vista.getRepeticion(), vista::limpiarNuevas)) {
+        if (!ValidacionContrasena.contrasenaAceptada(nueva, vista.getRepeticion(), sesion.getUsername(),
+                vista::limpiarNuevas)) {
             return;
         }
         // c) Guardar: el DAO comprueba la actual y que la nueva sea distinta

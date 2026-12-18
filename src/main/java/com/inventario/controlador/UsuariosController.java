@@ -1,10 +1,13 @@
 package com.inventario.controlador;
 
+import com.inventario.dao.ConfiguracionDAO;
 import com.inventario.dao.UsuarioDAO;
 import com.inventario.modelo.Rol;
 import com.inventario.modelo.Usuario;
 import com.inventario.vista.Mensajes;
 import com.inventario.vista.UsuariosView;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import javafx.scene.control.Alert;
 
 public final class UsuariosController {
@@ -12,6 +15,7 @@ public final class UsuariosController {
     private final UsuarioDAO dao = new UsuarioDAO();
     private final UsuariosView vista;
     private final Usuario sesion; // quien inició sesión (no confundir con el usuario que se crea)
+    private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("dd/MM/uuuu");
 
     public UsuariosController(UsuariosView vista, Usuario sesion) {
         this.vista = vista;
@@ -19,14 +23,33 @@ public final class UsuariosController {
         vista.setIdSesion(sesion.getId());
         vista.setOnCrear(this::crear);
         vista.setOnCambiarRol(this::cambiarRol);
+        vista.setOnCambiarVencimiento(this::cambiarVencimiento);
         vista.setOnRestablecer(this::restablecerContrasena);
         vista.setOnDesactivar(this::desactivar);
         vista.setOnReactivar(this::reactivar);
         recargar();
     }
 
+    // Al entrar a la pestaña: la política puede haber cambiado en Parámetros
     public void recargar() {
         vista.setUsuarios(dao.listar());
+        vista.setReglas(new ConfiguracionDAO().leer().describirPolitica());
+    }
+
+    // True si la fecha escrita sirve (vacía, hoy o posterior); si no, avisa.
+    // El DAO la vuelve a comprobar.
+    private boolean vencimientoAceptado() {
+        try {
+            LocalDate fecha = vista.getVencimientoIngresado();
+            if (fecha != null && fecha.isBefore(LocalDate.now())) {
+                Mensajes.mostrar(Alert.AlertType.WARNING, "La fecha de vencimiento no puede ser anterior a hoy.");
+                return false;
+            }
+            return true;
+        } catch (IllegalArgumentException ex) {
+            Mensajes.mostrar(Alert.AlertType.WARNING, ex.getMessage());
+            return false;
+        }
     }
 
     private void crear() {
@@ -53,14 +76,20 @@ public final class UsuariosController {
             return;
         }
 
-        // c) Contraseñas: si fallan, se borran solo ellas
+        // c) Vencimiento (opcional)
+        if (!vencimientoAceptado()) {
+            return;
+        }
+        nuevo.setVenceEl(vista.getVencimientoIngresado());
+
+        // d) Contraseñas: si fallan, se borran solo ellas
         String contrasena = vista.getContrasenaIngresada();
         if (!ValidacionContrasena.contrasenaAceptada(contrasena, vista.getRepeticionIngresada(),
-                vista::limpiarContrasenas)) {
+                nuevo.getUsername(), vista::limpiarContrasenas)) {
             return;
         }
 
-        // d) Guardar
+        // e) Guardar
         try {
             dao.crear(nuevo, contrasena);
             Mensajes.mostrar(Alert.AlertType.INFORMATION,
@@ -110,7 +139,7 @@ public final class UsuariosController {
             Mensajes.mostrar(Alert.AlertType.INFORMATION, mensajeExito);
             vista.limpiarFormulario();
             recargar();
-        } catch (IllegalStateException ex) {
+        } catch (IllegalArgumentException | IllegalStateException ex) {
             Mensajes.mostrar(Alert.AlertType.WARNING, ex.getMessage());   // por ejemplo, el último ADMIN
             siHayAviso.run();
         } catch (RuntimeException ex) {
@@ -129,6 +158,24 @@ public final class UsuariosController {
         }
         ejecutar(() -> dao.cambiarRol(elegido.getId(), nuevoRol),
                 "\"" + elegido.getUsername() + "\" ahora es " + nuevoRol + ".");
+    }
+
+    private void cambiarVencimiento() {
+        Usuario elegido = elegidoParaModificar();
+        if (elegido == null) {
+            return;
+        }
+        if (!vencimientoAceptado()) {
+            return;
+        }
+        LocalDate fecha = vista.getVencimientoIngresado();
+        String texto = fecha == null ? "sin fecha de vencimiento" : "con vencimiento el " + FECHA.format(fecha);
+        if (!Mensajes.confirmar("¿Dejar a \"" + elegido.getUsername() + "\" " + texto + "?\n"
+                + "Al pasar esa fecha la cuenta se desactiva hasta que un administrador la renueve.")) {
+            return;
+        }
+        ejecutar(() -> dao.cambiarVencimiento(elegido.getId(), fecha),
+                "\"" + elegido.getUsername() + "\" quedó " + texto + ".");
     }
 
     private void desactivar() {
@@ -160,7 +207,7 @@ public final class UsuariosController {
         }
         String contrasena = vista.getContrasenaIngresada();
         if (!ValidacionContrasena.contrasenaAceptada(contrasena, vista.getRepeticionIngresada(),
-                vista::limpiarContrasenas)) {
+                elegido.getUsername(), vista::limpiarContrasenas)) {
             return;
         }
         if (!Mensajes.confirmar("¿Restablecer la contraseña de \"" + elegido.getUsername() + "\"?")) {

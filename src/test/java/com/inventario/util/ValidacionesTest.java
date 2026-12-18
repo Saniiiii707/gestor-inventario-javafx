@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.inventario.modelo.Parametros;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
@@ -100,29 +101,113 @@ class ValidacionesTest {
         assertThrows(IllegalArgumentException.class, () -> Validaciones.usuarioValido(texto));
     }
 
-    // --- contrasenaValida (regla NIST: mínimo 8, sin exigir símbolos, máximo 72 bytes) ---
+    // --- contrasenaValida (NIST SP 800-63B-4: mínimo 15 por defecto, lista de prohibidas,
+    //     reglas de composición solo si el ADMIN las activa, máximo 72 bytes por BCrypt) ---
+
+    private static final Parametros POR_DEFECTO = Parametros.porDefecto();
+    private static final Parametros MINIMO_8 = new Parametros(8, false, false, false, false, 15);
+
+    private static String mensaje(String contrasena, Parametros politica, String username) {
+        return assertThrows(IllegalArgumentException.class,
+                () -> Validaciones.contrasenaValida(contrasena, politica, username)).getMessage();
+    }
 
     @Test
-    void contrasenaDeOchoCaracteresEsValida() {
-        assertEquals("12345678", Validaciones.contrasenaValida("12345678"));
+    void porDefectoElMinimoEsQuince() {
+        assertEquals("caballo bateria", Validaciones.contrasenaValida("caballo bateria", POR_DEFECTO, "ana"));
+        assertTrue(mensaje("caballo bateri", POR_DEFECTO, "ana").contains("15"));
+    }
+
+    @Test
+    void elMinimoConfigurableSeRespeta() {
+        assertEquals("kq7#mzpw", Validaciones.contrasenaValida("kq7#mzpw", MINIMO_8, "ana"));
+        assertTrue(mensaje("kq7#mzp", MINIMO_8, "ana").contains("8"));
+    }
+
+    @Test
+    void seCuentanCaracteresNoUnidadesDeUtf16() {
+        // 7 letras + 1 emoji = 8 caracteres (el emoji ocupa 2 unidades de UTF-16)
+        String conEmoji = "kq7mzpw\uD83D\uDE00";
+        assertEquals(9, conEmoji.length());
+        assertEquals(conEmoji, Validaciones.contrasenaValida(conEmoji, MINIMO_8, "ana"));
+        assertThrows(IllegalArgumentException.class,
+                () -> Validaciones.contrasenaValida("kq7mzp\uD83D\uDE00", MINIMO_8, "ana"));
     }
 
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = {"1234567", "        "})
-    void contrasenaCortaOVaciaSeRechaza(String texto) {
-        assertThrows(IllegalArgumentException.class, () -> Validaciones.contrasenaValida(texto));
+    @ValueSource(strings = {"               "})
+    void contrasenaVaciaOEnBlancoSeRechaza(String texto) {
+        assertThrows(IllegalArgumentException.class, () -> Validaciones.contrasenaValida(texto, MINIMO_8, "ana"));
     }
 
     @Test
     void limiteDeSetentaYDosBytes() {
-        assertEquals(72, Validaciones.contrasenaValida("a".repeat(72)).length());
-        assertThrows(IllegalArgumentException.class, () -> Validaciones.contrasenaValida("a".repeat(73)));
+        assertEquals(72, Validaciones.contrasenaValida("k".repeat(72), POR_DEFECTO, "ana").length());
+        assertTrue(mensaje("k".repeat(73), POR_DEFECTO, "ana").contains("demasiado larga"));
     }
 
     @Test
     void laEnieCuentaDobleEnElLimite() {
         // 37 eñes = 74 bytes en UTF-8, aunque sean solo 37 caracteres
-        assertThrows(IllegalArgumentException.class, () -> Validaciones.contrasenaValida("ñ".repeat(37)));
+        assertTrue(mensaje("ñ".repeat(37), POR_DEFECTO, "ana").contains("demasiado larga"));
+    }
+
+    @Test
+    void cadaReglaDeComposicionSeExigeSoloSiEstaActiva() {
+        String soloMinusculas = "frase larga sin nada mas";
+        assertEquals(soloMinusculas, Validaciones.contrasenaValida(soloMinusculas, POR_DEFECTO, "ana"));
+
+        Parametros mayus = new Parametros(15, true, false, false, false, 15);
+        Parametros minus = new Parametros(15, false, true, false, false, 15);
+        Parametros numero = new Parametros(15, false, false, true, false, 15);
+        Parametros simbolo = new Parametros(15, false, false, false, true, 15);
+
+        assertTrue(mensaje(soloMinusculas, mayus, "ana").contains("mayúscula"));
+        assertTrue(mensaje("FRASE LARGA SIN NADA", minus, "ana").contains("minúscula"));
+        assertTrue(mensaje(soloMinusculas, numero, "ana").contains("número"));
+        // Los espacios no cuentan como símbolo
+        assertTrue(mensaje(soloMinusculas, simbolo, "ana").contains("símbolo"));
+
+        assertEquals("Frase larga sin nada", Validaciones.contrasenaValida("Frase larga sin nada", mayus, "ana"));
+        assertEquals("Ñandú corre rápido", Validaciones.contrasenaValida("Ñandú corre rápido", mayus, "ana"));
+        assertEquals("FRASE LARGa SIN NADA", Validaciones.contrasenaValida("FRASE LARGa SIN NADA", minus, "ana"));
+        assertEquals("frase larga numero 7", Validaciones.contrasenaValida("frase larga numero 7", numero, "ana"));
+        assertEquals("frase larga, con coma", Validaciones.contrasenaValida("frase larga, con coma", simbolo, "ana"));
+    }
+
+    @Test
+    void todasLasReglasJuntas() {
+        Parametros todas = new Parametros(15, true, true, true, true, 15);
+        assertEquals("Frase larga n.7!", Validaciones.contrasenaValida("Frase larga n.7!", todas, "ana"));
+    }
+
+    @Test
+    void noPuedeSerIgualAlNombreDeUsuario() {
+        String usuario = "ana.gimenez.2026";
+        assertTrue(mensaje("ana.gimenez.2026", POR_DEFECTO, usuario).contains("nombre de usuario"));
+        // Sin distinguir mayúsculas ni tildes
+        assertTrue(mensaje("ANA.GIMÉNEZ.2026", POR_DEFECTO, usuario).contains("nombre de usuario"));
+        // Contenerlo no está prohibido (solo ser igual)
+        assertEquals("ana.gimenez.2026 y algo",
+                Validaciones.contrasenaValida("ana.gimenez.2026 y algo", POR_DEFECTO, usuario));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"123456789", "password", "Password123", "contraseña123", "CONTRASEÑA123",
+            "Contrasena123", "qwertyuiop", "inventario123", "123456789012345", "qwertyuiopasdfg"})
+    void lasContrasenasComunesSeRechazanExplicandoPorQue(String comun) {
+        assertTrue(mensaje(comun, MINIMO_8, "ana").contains("muy común"));
+    }
+
+    @Test
+    void unaContrasenaParecidaPeroNoListadaSeAcepta() {
+        assertEquals("password123 de mi tienda",
+                Validaciones.contrasenaValida("password123 de mi tienda", POR_DEFECTO, "ana"));
+    }
+
+    @Test
+    void elUsuarioPuedeNoConocerse() {
+        assertEquals("caballo bateria", Validaciones.contrasenaValida("caballo bateria", POR_DEFECTO, null));
     }
 }
