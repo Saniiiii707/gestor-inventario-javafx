@@ -25,7 +25,8 @@ Aplicación de escritorio para controlar el inventario de pequeñas y medianas e
 - **Búsqueda y filtros:** buscadores en los desplegables y filtros en las tablas que no distinguen mayúsculas ni tildes ("cafe" encuentra "Café"). Productos por nombre, categoría o solo los de stock bajo; movimientos por rango de fechas, producto y tipo.
 - **Exportación a CSV (solo ADMIN):** las tablas de productos y movimientos se exportan con sus filtros, listas para abrir en Excel.
 - **Usuarios y roles:** inicio de sesión, roles ADMIN y VENDEDOR, gestión de usuarios (crear, cambiar rol, fecha de vencimiento, desactivar y restablecer contraseña), cambio de la propia contraseña y cierre de sesión.
-- **Parámetros de seguridad (ADMIN):** política de contraseñas y minutos de inactividad antes de cerrar la sesión.
+- **Parámetros de seguridad (ADMIN):** política de contraseñas, minutos de inactividad antes de cerrar la sesión y cada cuánto se archivan los registros.
+- **Auditoría (ADMIN):** quién cambió qué y cuándo (usuarios, contraseñas, parámetros, catálogo, precios, copias, exportaciones y sesiones), con el valor anterior y el nuevo, y los intentos de inicio de sesión. Se filtra por fecha, usuario y acción.
 
 ## Decisiones de diseño
 
@@ -77,7 +78,10 @@ WHERE stock_resultante - stock_anterior <>
 - **El hash no sale de la capa de datos:** el modelo `Usuario` no lo contiene.
 - **Base en una carpeta privada:** la base se guarda en la carpeta de datos del usuario. En Linux esa carpeta queda con permisos `700` y la base con `600`, así que otras cuentas de la misma PC no pueden abrirla.
 - **Copias de seguridad:** se hace una copia automática al iniciar (se guardan las últimas 10) y el administrador puede guardar una copia donde quiera. Se usa `VACUUM INTO`, que produce una copia consistente aunque la base esté en uso.
-- **Registro de errores:** los errores inesperados quedan en un archivo con rotación, nunca con contraseñas.
+- **Auditoría en la misma transacción:** cada cambio y su registro se guardan juntos; si no se puede auditar, el cambio no se hace. Nunca se guardan contraseñas ni hashes, solo que se cambiaron.
+- **Auditoría sin modificaciones:** triggers de SQLite rechazan cualquier `UPDATE` sobre la tabla y cualquier `DELETE` fuera del archivado. (Protege de errores y de la propia app; quien edite el archivo con otra herramienta puede quitar los triggers, ver el alcance más abajo.)
+- **Archivado de registros:** al iniciar, la auditoría y los intentos de acceso de periodos ya cerrados (diario, semanal o mensual; mensual por defecto) pasan a un CSV en `archivo/`. El orden es escribir, releer y comparar el archivo, y recién entonces borrar de la base exactamente esas filas. La SHA-256 de cada archivo queda en la auditoría, para detectar si se modificó después. Los archivos nunca se borran solos.
+- **Registro de errores:** los errores inesperados quedan en un archivo con rotación por tamaño, nunca con contraseñas. Es para diagnosticar fallos; el registro de auditoría es la tabla de auditoría.
 
 **Alcance (modelo de amenazas):** el login protege los flujos de la aplicación. Quien tenga acceso directo al archivo `inventario.db` puede leerlo o modificarlo con otras herramientas; protegerlo por completo requeriría una arquitectura cliente-servidor.
 
@@ -93,7 +97,7 @@ mvn clean javafx:run
 
 En la primera ejecución, la aplicación pide crear la cuenta de administrador.
 
-Para usar la aplicación (cuentas, roles, vencimientos y parámetros de seguridad), ver la
+Para usar la aplicación (cuentas, roles, vencimientos, parámetros de seguridad y auditoría), ver la
 [guía de usuario](docs/guia-de-usuario.md).
 
 ### Dónde se guardan los datos
@@ -109,6 +113,7 @@ Dentro de esa carpeta:
 - `inventario.db`: la base de datos.
 - `copias/`: las copias automáticas, una por cada inicio. Se guardan las últimas 10.
 - `logs/`: el registro de errores (`inventario-0.log` es el más reciente; rota cada 1 MB y guarda hasta 5 archivos).
+- `archivo/`: la auditoría y los intentos de acceso ya archivados, en CSV (`auditoria-hasta-AAAA-MM-DD-....csv`). **Las copias de seguridad no los incluyen:** respáldala aparte.
 
 Si existe un `inventario.db` en la carpeta desde donde se ejecuta la app (de versiones anteriores) y la carpeta de datos todavía no tiene base, se copia una sola vez. El archivo original no se modifica.
 
@@ -124,7 +129,7 @@ Si existe un `inventario.db` en la carpeta desde donde se ejecuta la app (de ver
 - [x] Roles ADMIN y VENDEDOR
 - [x] Bloqueo temporal tras intentos fallidos
 - [x] Gestión de usuarios
-- [ ] Auditoría de acciones de administrador
+- [x] Auditoría de acciones de administrador
 - [x] Búsqueda y filtros
 - [x] Exportación a CSV (compatible con Excel)
 - [ ] Reportes en PDF

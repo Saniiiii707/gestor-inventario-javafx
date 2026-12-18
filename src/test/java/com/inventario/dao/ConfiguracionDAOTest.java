@@ -24,7 +24,7 @@ class ConfiguracionDAOTest extends BaseTemporal {
     @Test
     void guardarYLeer() {
         Parametros nuevos = new Parametros(20, true, false, true, false, 30);
-        dao.guardar(nuevos);
+        dao.guardar(nuevos, 1);
         assertEquals(nuevos, dao.leer());
     }
 
@@ -32,7 +32,7 @@ class ConfiguracionDAOTest extends BaseTemporal {
     @Test
     void reiniciarLaAppConservaLosParametros() {
         Parametros nuevos = new Parametros(64, true, true, true, true, 120);
-        dao.guardar(nuevos);
+        dao.guardar(nuevos, 1);
         Database.inicializar(carpeta.resolve("antes-precio-enteros.db"));
         assertEquals(nuevos, dao.leer());
     }

@@ -14,7 +14,10 @@ import com.inventario.modelo.ResultadoAcceso;
 import java.sql.Statement;
 import java.sql.Types;
 import java.time.LocalDate;
+import com.inventario.modelo.AccionAuditada;
 import com.inventario.modelo.Parametros;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -61,25 +64,27 @@ public class UsuarioDAO {
         String hash = Contrasenas.hashear(
                 Validaciones.contrasenaValida(contrasena, politica(), admin.getUsername()));
 
-        String sql = """
-            UPDATE usuarios
-            SET username = ?, password_hash = ?, rol = 'ADMIN', activo = 1,
-                intentos_fallidos = 0, bloqueado_hasta = NULL
-            WHERE id = 1 AND password_hash = ?
-            """;
-        try (Connection conn = Database.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-
-            ps.setString(1, admin.getUsername());
-            ps.setString(2, hash);
-            ps.setString(3, HASH_PROVISORIO);
-            if (ps.executeUpdate() == 0) {
-                throw new IllegalStateException("El administrador inicial ya fue creado.");
+        Transaccion.ejecutar("Error al crear el administrador", conn -> {
+            String sql = """
+                UPDATE usuarios
+                SET username = ?, password_hash = ?, rol = 'ADMIN', activo = 1,
+                    intentos_fallidos = 0, bloqueado_hasta = NULL
+                WHERE id = 1 AND password_hash = ?
+                """;
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, admin.getUsername());
+                ps.setString(2, hash);
+                ps.setString(3, HASH_PROVISORIO);
+                if (ps.executeUpdate() == 0) {
+                    throw new IllegalStateException("El administrador inicial ya fue creado.");
+                }
             }
             admin.setId(1);
-        } catch (SQLException e) {
-            throw new RuntimeException("Error al crear el administrador", e);
-        }
+            // Lo crea la propia persona: ella es quien queda registrada
+            AuditoriaDAO.registrar(conn, 1, AccionAuditada.USUARIO_CREADO, AuditoriaDAO.ENTIDAD_USUARIO, 1,
+                    new Cambios().nuevo("usuario", admin.getUsername()).nuevo("rol", Rol.ADMIN.name())
+                            .nuevo("vencimiento", textoVencimiento(null)));
+        });
     }
 
     // Lista para la pestaña Usuarios. No lee el hash: no hace falta para mostrar.
@@ -123,31 +128,38 @@ public class UsuarioDAO {
         }
     }
 
+    static String textoVencimiento(LocalDate venceEl) {
+        return venceEl == null ? "no vence" : venceEl.toString();
+    }
+
     // Crea un usuario nuevo con su contraseña inicial y, si tiene, su fecha de vencimiento
-    public void crear(Usuario usuario, String contrasena) {
+    public void crear(Usuario usuario, String contrasena, int actorId) {
         validarVencimiento(usuario.getVenceEl());
         // El hash (lento a propósito) se calcula antes de abrir la conexión
         String hash = Contrasenas.hashear(
                 Validaciones.contrasenaValida(contrasena, politica(), usuario.getUsername()));
-        String sql = "INSERT INTO usuarios (username, password_hash, rol, activo, debe_cambiar_contrasena, vence_el) "
-                + "VALUES (?, ?, ?, 1, 1, ?)";
-        try (Connection conn = Database.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-
-            ps.setString(1, usuario.getUsername());
-            ps.setString(2, hash);
-            ps.setString(3, usuario.getRol().name());
-            ponerFecha(ps, 4, usuario.getVenceEl());
-            ps.executeUpdate();
-
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) {
-                    usuario.setId(rs.getInt(1));
+        Transaccion.ejecutar("Error al crear el usuario", conn -> {
+            String sql = "INSERT INTO usuarios (username, password_hash, rol, activo, debe_cambiar_contrasena, vence_el) "
+                    + "VALUES (?, ?, ?, 1, 1, ?)";
+            try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, usuario.getUsername());
+                ps.setString(2, hash);
+                ps.setString(3, usuario.getRol().name());
+                ponerFecha(ps, 4, usuario.getVenceEl());
+                ps.executeUpdate();
+                try (ResultSet rs = ps.getGeneratedKeys()) {
+                    if (rs.next()) {
+                        usuario.setId(rs.getInt(1));
+                    }
                 }
             }
-        } catch (SQLException e) {
-            throw new RuntimeException("Error al crear el usuario", e);
-        }
+            // Nunca la contraseña ni el hash: solo estos campos
+            AuditoriaDAO.registrar(conn, actorId, AccionAuditada.USUARIO_CREADO, AuditoriaDAO.ENTIDAD_USUARIO,
+                    usuario.getId(), new Cambios()
+                            .nuevo("usuario", usuario.getUsername())
+                            .nuevo("rol", usuario.getRol().name())
+                            .nuevo("vencimiento", textoVencimiento(usuario.getVenceEl())));
+        });
     }
 
     public Optional<Usuario> autenticar(String username, String contrasena) {
@@ -188,17 +200,27 @@ public class UsuarioDAO {
         return Optional.of(new Usuario(c.id(), c.username(), c.rol(), true));
     }
 
-    // Desactiva las cuentas con fecha de vencimiento anterior a hoy. Devuelve cuántas.
-    // Nunca deja sin ADMIN: siempre queda uno activo sin vencimiento (ver QUEDA_OTRO_ADMIN).
+    // Desactiva las cuentas con fecha de vencimiento anterior a hoy y lo audita (actor: Sistema).
+    // Devuelve cuántas. Nunca deja sin ADMIN: siempre queda uno activo sin vencimiento.
     int desactivarVencidas() {
-        String sql = "UPDATE usuarios SET activo = 0 "
-                + "WHERE activo = 1 AND vence_el IS NOT NULL AND vence_el < date('now', 'localtime')";
-        try (Connection conn = Database.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            return ps.executeUpdate();
-        } catch (SQLException e) {
-            throw new RuntimeException("Error al desactivar las cuentas vencidas", e);
-        }
+        return Transaccion.ejecutarYDevolver("Error al desactivar las cuentas vencidas", conn -> {
+            String sql = "UPDATE usuarios SET activo = 0 "
+                    + "WHERE activo = 1 AND vence_el IS NOT NULL AND vence_el < date('now', 'localtime') "
+                    + "RETURNING id, vence_el";
+            Map<Integer, String> vencidas = new LinkedHashMap<>();
+            try (PreparedStatement ps = conn.prepareStatement(sql);
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    vencidas.put(rs.getInt("id"), rs.getString("vence_el"));
+                }
+            }
+            for (Map.Entry<Integer, String> v : vencidas.entrySet()) {
+                AuditoriaDAO.registrar(conn, null, AccionAuditada.CUENTA_VENCIDA, AuditoriaDAO.ENTIDAD_USUARIO,
+                        v.getKey(), new Cambios().campo("activo", "sí", "no")
+                                .anterior("vencimiento", v.getValue()));
+            }
+            return vencidas.size();
+        });
     }
 
     private Optional<Credenciales> buscarCredenciales(String username) {
@@ -277,80 +299,110 @@ public class UsuarioDAO {
     private static final String SIN_OTRO_ADMIN =
             "Debe quedar al menos un administrador activo y sin fecha de vencimiento.";
 
-    public void cambiarRol(int id, Rol nuevoRol) {
-        // Pasar a ADMIN siempre se puede; dejar de serlo, solo si queda otro ADMIN activo
-        String sql = "UPDATE usuarios SET rol = ? WHERE id = ? AND (? = 'ADMIN' OR " + QUEDA_OTRO_ADMIN + ")";
-        try (Connection conn = Database.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+    // Lo que se audita de una cuenta, leído dentro de la transacción
+    private record Estado(Rol rol, boolean activo, LocalDate venceEl) { }
 
-            ps.setString(1, nuevoRol.name());
-            ps.setInt(2, id);
-            ps.setString(3, nuevoRol.name());
-            ps.setInt(4, id);
-            if (ps.executeUpdate() == 0) {
-                throw new IllegalStateException(SIN_OTRO_ADMIN);
+    private static Estado leerEstado(Connection conn, int id) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT rol, activo, vence_el FROM usuarios WHERE id = ?")) {
+            ps.setInt(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next()
+                        ? new Estado(Rol.valueOf(rs.getString("rol")), rs.getInt("activo") == 1,
+                                     fecha(rs.getString("vence_el")))
+                        : null;
             }
-        } catch (SQLException e) {
-            throw new RuntimeException("Error al cambiar el rol", e);
         }
     }
 
-    public void desactivar(int id) {
-        String sql = "UPDATE usuarios SET activo = 0 WHERE id = ? AND " + QUEDA_OTRO_ADMIN;
-        try (Connection conn = Database.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-
-            ps.setInt(1, id);
-            ps.setInt(2, id);
-            if (ps.executeUpdate() == 0) {
-                throw new IllegalStateException(SIN_OTRO_ADMIN);
+    public void cambiarRol(int id, Rol nuevoRol, int actorId) {
+        // Pasar a ADMIN siempre se puede; dejar de serlo, solo si queda otro ADMIN activo
+        Transaccion.ejecutar("Error al cambiar el rol", conn -> {
+            String sql = "UPDATE usuarios SET rol = ? WHERE id = ? AND (? = 'ADMIN' OR " + QUEDA_OTRO_ADMIN + ")";
+            Estado antes = leerEstado(conn, id);
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, nuevoRol.name());
+                ps.setInt(2, id);
+                ps.setString(3, nuevoRol.name());
+                ps.setInt(4, id);
+                if (ps.executeUpdate() == 0 || antes == null) {
+                    throw new IllegalStateException(SIN_OTRO_ADMIN);
+                }
             }
-        } catch (SQLException e) {
-            throw new RuntimeException("Error al desactivar el usuario", e);
-        }
+            Cambios cambios = new Cambios().campo("rol", antes.rol().name(), nuevoRol.name());
+            if (cambios.hayCambios()) {
+                AuditoriaDAO.registrar(conn, actorId, AccionAuditada.ROL_CAMBIADO,
+                        AuditoriaDAO.ENTIDAD_USUARIO, id, cambios);
+            }
+        });
+    }
+
+    public void desactivar(int id, int actorId) {
+        Transaccion.ejecutar("Error al desactivar el usuario", conn -> {
+            String sql = "UPDATE usuarios SET activo = 0 WHERE id = ? AND " + QUEDA_OTRO_ADMIN;
+            Estado antes = leerEstado(conn, id);
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, id);
+                ps.setInt(2, id);
+                if (ps.executeUpdate() == 0 || antes == null) {
+                    throw new IllegalStateException(SIN_OTRO_ADMIN);
+                }
+            }
+            if (antes.activo()) {
+                AuditoriaDAO.registrar(conn, actorId, AccionAuditada.USUARIO_DESACTIVADO,
+                        AuditoriaDAO.ENTIDAD_USUARIO, id, new Cambios().campo("activo", "sí", "no"));
+            }
+        });
     }
 
     // Fecha de vencimiento (null = no vence). Ponerle fecha a un ADMIN activo sin vencimiento
     // solo se puede si queda otro igual; quitarla o cambiarla a otros siempre se puede.
-    public void cambiarVencimiento(int id, LocalDate venceEl) {
+    public void cambiarVencimiento(int id, LocalDate venceEl, int actorId) {
         validarVencimiento(venceEl);
-        String sql = "UPDATE usuarios SET vence_el = ? WHERE id = ? AND (? IS NULL "
-                + "OR NOT (rol = 'ADMIN' AND activo = 1 AND vence_el IS NULL) OR " + QUEDA_OTRO_ADMIN + ")";
-        try (Connection conn = Database.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-
-            ponerFecha(ps, 1, venceEl);
-            ps.setInt(2, id);
-            ponerFecha(ps, 3, venceEl);
-            ps.setInt(4, id);
-            if (ps.executeUpdate() == 0) {
-                throw new IllegalStateException(SIN_OTRO_ADMIN);
+        Transaccion.ejecutar("Error al cambiar el vencimiento", conn -> {
+            String sql = "UPDATE usuarios SET vence_el = ? WHERE id = ? AND (? IS NULL "
+                    + "OR NOT (rol = 'ADMIN' AND activo = 1 AND vence_el IS NULL) OR " + QUEDA_OTRO_ADMIN + ")";
+            Estado antes = leerEstado(conn, id);
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ponerFecha(ps, 1, venceEl);
+                ps.setInt(2, id);
+                ponerFecha(ps, 3, venceEl);
+                ps.setInt(4, id);
+                if (ps.executeUpdate() == 0 || antes == null) {
+                    throw new IllegalStateException(SIN_OTRO_ADMIN);
+                }
             }
-        } catch (SQLException e) {
-            throw new RuntimeException("Error al cambiar el vencimiento", e);
-        }
+            Cambios cambios = new Cambios().campo("vencimiento",
+                    textoVencimiento(antes.venceEl()), textoVencimiento(venceEl));
+            if (cambios.hayCambios()) {
+                AuditoriaDAO.registrar(conn, actorId, AccionAuditada.VENCIMIENTO_CAMBIADO,
+                        AuditoriaDAO.ENTIDAD_USUARIO, id, cambios);
+            }
+        });
     }
 
     // Reactivar también quita un bloqueo que hubiera quedado pendiente.
     // Una cuenta vencida no se reactiva: primero hay que cambiar o quitar la fecha.
-    public void reactivar(int id) {
-        String sql = "UPDATE usuarios SET activo = 1, intentos_fallidos = 0, bloqueado_hasta = NULL "
-                + "WHERE id = ? AND (vence_el IS NULL OR vence_el >= date('now', 'localtime'))";
-        try (Connection conn = Database.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-
-            ps.setInt(1, id);
-            if (ps.executeUpdate() == 0) {
-                throw new IllegalStateException("La cuenta está vencida. Cambia o quita la fecha de "
-                        + "vencimiento antes de reactivarla.");
+    public void reactivar(int id, int actorId) {
+        Transaccion.ejecutar("Error al reactivar el usuario", conn -> {
+            String sql = "UPDATE usuarios SET activo = 1, intentos_fallidos = 0, bloqueado_hasta = NULL "
+                    + "WHERE id = ? AND (vence_el IS NULL OR vence_el >= date('now', 'localtime'))";
+            Estado antes = leerEstado(conn, id);
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, id);
+                if (ps.executeUpdate() == 0 || antes == null) {
+                    throw new IllegalStateException("La cuenta está vencida. Cambia o quita la fecha de "
+                            + "vencimiento antes de reactivarla.");
+                }
             }
-        } catch (SQLException e) {
-            throw new RuntimeException("Error al reactivar el usuario", e);
-        }
+            if (!antes.activo()) {
+                AuditoriaDAO.registrar(conn, actorId, AccionAuditada.USUARIO_REACTIVADO,
+                        AuditoriaDAO.ENTIDAD_USUARIO, id, new Cambios().campo("activo", "no", "sí"));
+            }
+        });
     }
 
     // Para quien olvidó su contraseña. También desbloquea la cuenta.
-    public void restablecerContrasena(int id, String nuevaContrasena) {
+    public void restablecerContrasena(int id, String nuevaContrasena, int actorId) {
         Cuenta cuenta = leerCuenta(id);
         String valida = Validaciones.contrasenaValida(nuevaContrasena, politica(), cuenta.username());
 
@@ -361,17 +413,20 @@ public class UsuarioDAO {
         }
 
         String hash = Contrasenas.hashear(valida);
-        String sql = "UPDATE usuarios SET password_hash = ?, intentos_fallidos = 0, bloqueado_hasta = NULL, "
-                + "debe_cambiar_contrasena = 1 WHERE id = ?";
-        try (Connection conn = Database.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-
-            ps.setString(1, hash);
-            ps.setInt(2, id);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            throw new RuntimeException("Error al restablecer la contraseña", e);
-        }
+        Transaccion.ejecutar("Error al restablecer la contraseña", conn -> {
+            String sql = "UPDATE usuarios SET password_hash = ?, intentos_fallidos = 0, bloqueado_hasta = NULL, "
+                    + "debe_cambiar_contrasena = 1 WHERE id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, hash);
+                ps.setInt(2, id);
+                if (ps.executeUpdate() == 0) {
+                    return;
+                }
+            }
+            // Sin valores: ni la contraseña ni su hash pasan nunca a la auditoría
+            AuditoriaDAO.registrar(conn, actorId, AccionAuditada.CONTRASENA_RESTABLECIDA,
+                    AuditoriaDAO.ENTIDAD_USUARIO, id, null, null);
+        });
     }
 
     // Lee el nombre y el hash guardado. Si el usuario no existe, los dos son null.
@@ -420,15 +475,18 @@ public class UsuarioDAO {
         }
         String hashNuevo = Contrasenas.hashear(nueva);
 
-        String sql = "UPDATE usuarios SET password_hash = ?, debe_cambiar_contrasena = 0 WHERE id = ?";
-        try (Connection conn = Database.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-
-            ps.setString(1, hashNuevo);
-            ps.setInt(2, id);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            throw new RuntimeException("Error al cambiar la contraseña", e);
-        }
+        Transaccion.ejecutar("Error al cambiar la contraseña", conn -> {
+            String sql = "UPDATE usuarios SET password_hash = ?, debe_cambiar_contrasena = 0 WHERE id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, hashNuevo);
+                ps.setInt(2, id);
+                if (ps.executeUpdate() == 0) {
+                    return;
+                }
+            }
+            // Sin valores, como al restablecerla. Quien la cambia es la propia persona.
+            AuditoriaDAO.registrar(conn, id, AccionAuditada.CONTRASENA_CAMBIADA,
+                    AuditoriaDAO.ENTIDAD_USUARIO, id, null, null);
+        });
     }
 }

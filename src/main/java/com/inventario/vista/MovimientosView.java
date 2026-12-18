@@ -140,8 +140,9 @@ public final class MovimientosView extends VBox {
 
     public void setOnExportar(Runnable accion) { btnExportar.setOnAction(e -> accion.run()); }
 
-    // Guarda las filas visibles en un CSV (el controlador ya comprobó el permiso)
-    public void exportarCsv() { ExportarCsv.exportar(tabla, "movimientos"); }
+    // Guarda las filas visibles en un CSV (el controlador ya comprobó el permiso).
+    // Devuelve qué se exportó, para la auditoría, o null si no se exportó nada.
+    public String exportarCsv() { return ExportarCsv.exportar(tabla, "movimientos"); }
 
     // Tipos que se ofrecen en el desplegable (según los permisos de quien inició sesión)
     public void setTiposPermitidos(List<TipoMovimiento> tipos) {

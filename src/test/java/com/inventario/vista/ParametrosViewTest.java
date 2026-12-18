@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.inventario.modelo.Parametros;
+import com.inventario.modelo.Rotacion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -15,13 +16,13 @@ class ParametrosViewTest {
 
     private static String aviso(String largo, String minutos) {
         return assertThrows(IllegalArgumentException.class,
-                () -> ParametrosView.leer(largo, false, false, false, false, minutos)).getMessage();
+                () -> ParametrosView.leer(largo, false, false, false, false, minutos, Rotacion.MENSUAL)).getMessage();
     }
 
     @Test
     void valoresValidos() {
         assertEquals(new Parametros(20, true, false, true, false, 30),
-                ParametrosView.leer(" 20 ", true, false, true, false, "30"));
+                ParametrosView.leer(" 20 ", true, false, true, false, "30", Rotacion.MENSUAL));
     }
 
     @ParameterizedTest
@@ -49,7 +50,7 @@ class ParametrosViewTest {
 
     @Test
     void losBordesSeAceptan() {
-        assertEquals(8, ParametrosView.leer("8", false, false, false, false, "1").largoMinimo());
-        assertEquals(64, ParametrosView.leer("64", false, false, false, false, "120").largoMinimo());
+        assertEquals(8, ParametrosView.leer("8", false, false, false, false, "1", Rotacion.MENSUAL).largoMinimo());
+        assertEquals(64, ParametrosView.leer("64", false, false, false, false, "120", Rotacion.MENSUAL).largoMinimo());
     }
 }

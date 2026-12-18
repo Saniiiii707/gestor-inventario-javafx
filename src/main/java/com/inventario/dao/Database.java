@@ -156,7 +156,45 @@ public class Database{
                 minutos_inactividad INTEGER NOT NULL DEFAULT 15 CHECK (minutos_inactividad BETWEEN 1 AND 120)
             )
             """,
-            "INSERT OR IGNORE INTO configuracion (id) VALUES (1)"
+            "INSERT OR IGNORE INTO configuracion (id) VALUES (1)",
+            // Paso 5 (Seguridad II): auditoría. Sin CHECK en accion, para que el paso 6 pueda
+            // agregar acciones sin reconstruir la tabla (los valores válidos: AccionAuditada).
+            // AUTOINCREMENT: los ids nunca se reutilizan, así el archivado borra por id sin riesgo.
+            """
+            CREATE TABLE IF NOT EXISTS auditoria (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fecha TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                usuario_id INTEGER,
+                accion TEXT NOT NULL,
+                entidad TEXT,
+                entidad_id INTEGER,
+                entidad_nombre TEXT,
+                valor_anterior TEXT,
+                valor_nuevo TEXT,
+                FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
+            )
+            """,
+            // La auditoría no se modifica nunca
+            """
+            CREATE TRIGGER IF NOT EXISTS auditoria_sin_update BEFORE UPDATE ON auditoria
+            BEGIN
+                SELECT RAISE(ABORT, 'La auditoría no se puede modificar.');
+            END
+            """,
+            // Y solo se borra al archivarla: ArchivoRegistros pone esta fila dentro de su
+            // transacción y la quita antes del commit. No frena a quien edite el archivo por fuera
+            // (puede borrar el trigger), pero sí a un error de la propia aplicación.
+            "CREATE TABLE IF NOT EXISTS archivado_en_curso (id INTEGER PRIMARY KEY CHECK (id = 1))",
+            """
+            CREATE TRIGGER IF NOT EXISTS auditoria_sin_delete BEFORE DELETE ON auditoria
+            WHEN NOT EXISTS (SELECT 1 FROM archivado_en_curso)
+            BEGIN
+                SELECT RAISE(ABORT, 'La auditoría solo se borra al archivarla.');
+            END
+            """,
+            // Si la app se cortó a mitad de un archivado, SQLite deshizo la transacción entera
+            // (fila incluida); esto es solo una defensa
+            "DELETE FROM archivado_en_curso"
         );
 
         try (Connection conn = getConnection();
@@ -181,6 +219,11 @@ public class Database{
             // serviría: date('31/12/2027') da NULL, y un CHECK que da NULL se considera cumplido.
             agregarColumnaSiFalta(conn, "usuarios", "vence_el",
                     "TEXT CHECK (vence_el IS NULL OR vence_el IS date(vence_el))");
+            // Paso 5: cada cuánto se archivan auditoria y registro_accesos
+            agregarColumnaSiFalta(conn, "configuracion", "rotacion",
+                    "TEXT NOT NULL DEFAULT 'MENSUAL' CHECK (rotacion IN ('DIARIA', 'SEMANAL', 'MENSUAL'))");
+            // Paso 5: nombre del registro en el momento del evento (para bases creadas antes)
+            agregarColumnaSiFalta(conn, "auditoria", "entidad_nombre", "TEXT");
 
             List<PrecioRedondeado> redondeados =
                     migrarPrecioAEnteros(conn, copiaAntesDeMigrarPrecio, despuesDeBorrarTablaVieja);

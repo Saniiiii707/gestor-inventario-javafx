@@ -38,7 +38,7 @@ public final class ProveedoresController {
     private void agregar() {
         if (!tienePermiso()) return;
         try {
-            dao.insertar(new Proveedor(vista.getNombreIngresado(), vista.getTelefonoIngresado()));
+            dao.insertar(new Proveedor(vista.getNombreIngresado(), vista.getTelefonoIngresado()), usuario.getId());
             vista.limpiarFormulario();
             recargar();
         } catch (IllegalArgumentException ex) {
@@ -58,7 +58,7 @@ public final class ProveedoresController {
         try {
             Proveedor editado = new Proveedor(vista.getNombreIngresado(), vista.getTelefonoIngresado());
             editado.setId(seleccionado.getId());
-            dao.actualizar(editado);
+            dao.actualizar(editado, usuario.getId());
             vista.limpiarFormulario();
             recargar();
         } catch (IllegalArgumentException ex) {
@@ -79,7 +79,7 @@ public final class ProveedoresController {
             return;
         }
         try {
-            dao.eliminar(seleccionado.getId());
+            dao.eliminar(seleccionado.getId(), usuario.getId());
             vista.limpiarFormulario();
             recargar();
         } catch (RuntimeException ex) {

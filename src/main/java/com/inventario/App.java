@@ -1,5 +1,7 @@
 package com.inventario;
 
+import com.inventario.controlador.Auditar;
+import com.inventario.controlador.AuditoriaController;
 import com.inventario.controlador.CambiarContrasenaController;
 import com.inventario.controlador.CategoriasController;
 import com.inventario.controlador.ConfiguracionInicialController;
@@ -9,13 +11,16 @@ import com.inventario.controlador.ParametrosController;
 import com.inventario.controlador.ProductosController;
 import com.inventario.controlador.ProveedoresController;
 import com.inventario.controlador.UsuariosController;
+import com.inventario.dao.ArchivoRegistros;
 import com.inventario.dao.ConfiguracionDAO;
 import com.inventario.dao.CopiasSeguridad;
 import com.inventario.dao.Database;
 import com.inventario.dao.MigracionCanceladaException;
 import com.inventario.dao.PrecioRedondeado;
 import com.inventario.dao.UsuarioDAO;
+import com.inventario.modelo.AccionAuditada;
 import com.inventario.modelo.Usuario;
+import com.inventario.vista.AuditoriaView;
 import com.inventario.vista.CambiarContrasenaView;
 import com.inventario.vista.CategoriasView;
 import com.inventario.vista.ConfiguracionInicialView;
@@ -66,6 +71,7 @@ public class App extends Application {
     // y no hace nada si la sesión ya terminó.
     private int numeroSesion;
     private VigilanteInactividad vigilante;
+    private Usuario usuarioSesion;   // quien tiene la sesión abierta (null en el login)
 
     @Override
     public void start(Stage stage) {
@@ -160,7 +166,26 @@ public class App extends Application {
             }
             Mensajes.mostrar(Alert.AlertType.INFORMATION, avisoPreciosRedondeados(redondeados));
         }
+
+        archivarRegistros(carpeta.resolve("archivo"));
         return true;
+    }
+
+    // Rotación (paso 5): auditoría y accesos de periodos cerrados pasan a archivo/.
+    // Si falla no se borra nada de la base y la app sigue; se reintenta al próximo inicio.
+    private static void archivarRegistros(Path carpetaArchivo) {
+        try {
+            for (ArchivoRegistros.Resultado r : ArchivoRegistros.archivar(
+                    carpetaArchivo, new ConfiguracionDAO().leer().rotacion(), LocalDateTime.now())) {
+                LOG.info("Archivados " + r.filas() + " registros de " + r.tabla() + " en "
+                        + r.archivo().getFileName() + " (SHA-256 " + r.sha256() + ")");
+            }
+        } catch (IOException | RuntimeException e) {
+            LOG.log(Level.WARNING, "No se pudieron archivar los registros", e);
+            Mensajes.mostrar(Alert.AlertType.WARNING, "No se pudieron archivar los registros viejos de "
+                    + "auditoría y de accesos. No se borró nada de la base; se volverá a intentar la próxima "
+                    + "vez que se abra la aplicación. El detalle quedó en el registro de errores.");
+        }
     }
 
     // Lista para el aviso. Con muchos productos el diálogo no entraría en pantalla: se muestran
@@ -207,6 +232,7 @@ public class App extends Application {
         try {
             CopiasSeguridad.copiar(Database.getArchivo(), destino);
             LOG.info("Copia de seguridad manual guardada en " + Registro.limpiar(destino));
+            Auditar.accion(usuario, AccionAuditada.COPIA_SEGURIDAD_MANUAL, "archivo: " + destino);
             Mensajes.mostrar(Alert.AlertType.INFORMATION, "Copia guardada en:\n" + destino);
         } catch (IOException | SQLException | RuntimeException e) {
             LOG.log(Level.SEVERE, "No se pudo guardar la copia manual en " + Registro.limpiar(destino), e);
@@ -218,7 +244,7 @@ public class App extends Application {
     private void mostrarConfiguracionInicial() {
         ConfiguracionInicialView vista = new ConfiguracionInicialView();
         new ConfiguracionInicialController(vista, admin -> {
-            empezarSesion();
+            empezarSesion(admin);
             mostrarVentanaPrincipal(admin);
         });
         stage.setScene(new Scene(vista, 380, 520));
@@ -242,11 +268,22 @@ public class App extends Application {
     }
 
     // Desde que alguien entra (incluida la pantalla de cambio obligatorio) hasta que vuelve al login
-    private void empezarSesion() {
+    private void empezarSesion(Usuario usuario) {
+        usuarioSesion = usuario;
         int minutos = new ConfiguracionDAO().leer().minutosInactividad();
         vigilante = new VigilanteInactividad(stage, Duration.minutes(minutos),
-                () -> mostrarLogin("La sesión se cerró por inactividad. Vuelve a iniciar sesión."));
+                () -> cerrarSesion(AccionAuditada.SESION_EXPIRADA,
+                        "La sesión se cerró por inactividad. Vuelve a iniciar sesión."));
         vigilante.iniciar();
+    }
+
+    // Cierra la sesión dejándolo en la auditoría (a mano o por inactividad) y vuelve al login
+    private void cerrarSesion(AccionAuditada motivo, String aviso) {
+        if (usuarioSesion != null) {
+            Auditar.accion(usuarioSesion, motivo, null);
+            usuarioSesion = null;
+        }
+        mostrarLogin(aviso);
     }
 
     private void terminarSesion() {
@@ -269,7 +306,7 @@ public class App extends Application {
 
     // Si un administrador eligió su contraseña, primero tiene que cambiarla
     private void alIniciarSesion(Usuario usuario) {
-        empezarSesion();
+        empezarSesion(usuario);
         if (new UsuarioDAO().debeCambiarContrasena(usuario.getId())) {
             mostrarCambioContrasena(usuario, true);
         } else {
@@ -281,7 +318,9 @@ public class App extends Application {
         Scene anterior = stage.getScene();   // en modo voluntario, se vuelve exactamente a donde estaba
         Runnable alTerminar = soloEnEstaSesion(
                 obligatorio ? () -> mostrarVentanaPrincipal(usuario) : () -> volverA(anterior));
-        Runnable alCancelar = soloEnEstaSesion(obligatorio ? this::mostrarLogin : () -> volverA(anterior));
+        Runnable alCancelar = soloEnEstaSesion(obligatorio
+                ? () -> cerrarSesion(AccionAuditada.SESION_CERRADA, null)
+                : () -> volverA(anterior));
 
         CambiarContrasenaView vista = new CambiarContrasenaView();
         new CambiarContrasenaController(vista, usuario, obligatorio, alTerminar, alCancelar);
@@ -349,6 +388,16 @@ public class App extends Application {
             recargarAlEntrar(tabParametros, parametrosController::recargar);
         }
 
+        // Auditoría: solo quien puede verla. Para el resto, la pestaña ni siquiera existe.
+        if (usuario.puedeVerAuditoria()) {
+            AuditoriaView auditoriaView = new AuditoriaView();
+            AuditoriaController auditoriaController = new AuditoriaController(auditoriaView, usuario);
+            Tab tabAuditoria = new Tab("Auditoría", auditoriaView);
+            tabAuditoria.setClosable(false);
+            pestanas.getTabs().add(tabAuditoria);
+            recargarAlEntrar(tabAuditoria, auditoriaController::recargar);
+        }
+
         BorderPane raiz = new BorderPane(pestanas);   // las pestañas en el centro
         raiz.setTop(crearBarraSesion(usuario));       // la barra arriba
         stage.setScene(new Scene(raiz, 820, 520));
@@ -369,7 +418,7 @@ public class App extends Application {
         Button btnCerrar = new Button("Cerrar sesión");
         btnCerrar.setOnAction(e -> {
             if (Mensajes.confirmar("¿Cerrar la sesión de \"" + usuario.getUsername() + "\"?")) {
-                mostrarLogin();
+                cerrarSesion(AccionAuditada.SESION_CERRADA, null);
             }
         });
 

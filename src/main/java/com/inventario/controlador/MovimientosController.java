@@ -2,6 +2,7 @@ package com.inventario.controlador;
 
 import com.inventario.dao.MovimientoDAO;
 import com.inventario.dao.ProductoDAO;
+import com.inventario.modelo.AccionAuditada;
 import com.inventario.modelo.Movimiento;
 import com.inventario.modelo.Producto;
 import com.inventario.modelo.TipoMovimiento;
@@ -45,7 +46,10 @@ public final class MovimientosController {
             Mensajes.mostrar(Alert.AlertType.WARNING, "No tienes permiso para exportar.");
             return;
         }
-        vista.exportarCsv();
+        String exportado = vista.exportarCsv();
+        if (exportado != null) {
+            Auditar.accion(usuario, AccionAuditada.EXPORTACION_CSV, exportado);
+        }
     }
 
     public void recargar() {

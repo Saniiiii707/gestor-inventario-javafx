@@ -30,7 +30,7 @@ class CopiasSeguridadTest extends BaseTemporal {
     @BeforeEach
     void cargarDatos() {
         base = Database.getArchivo();
-        new CategoriaDAO().insertar(new Categoria("Bebidas"));
+        new CategoriaDAO().insertar(new Categoria("Bebidas"), 1);
     }
 
     // Abre una copia por su cuenta y cuenta las categorías: si se puede leer, la copia es válida

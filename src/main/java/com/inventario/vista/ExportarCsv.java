@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import com.inventario.util.Csv;
 import com.inventario.util.Registro;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -29,10 +30,11 @@ final class ExportarCsv {
         return new Button("Exportar CSV");
     }
 
-    static <T> void exportar(TableView<T> tabla, String nombreSugerido) {
+    // Devuelve qué se exportó (para la auditoría), o null si no se exportó nada
+    static <T> String exportar(TableView<T> tabla, String nombreSugerido) {
         if (tabla.getItems().isEmpty()) {
             Mensajes.mostrar(Alert.AlertType.WARNING, "No hay filas para exportar.");
-            return;
+            return null;
         }
         FileChooser selector = new FileChooser();
         selector.setTitle("Guardar como CSV");
@@ -40,18 +42,18 @@ final class ExportarCsv {
         selector.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV", "*.csv"));
         File archivo = selector.showSaveDialog(tabla.getScene().getWindow());
         if (archivo == null) {
-            return; // canceló
+            return null; // canceló
         }
         // Si la sesión se cerró por inactividad con el diálogo abierto, la tabla ya no está en la
         // ventana (se volvió al login): no se exporta nada
         if (tabla.getScene() == null || tabla.getScene().getWindow() == null) {
-            return;
+            return null;
         }
         if (!archivo.getName().toLowerCase(Locale.ROOT).endsWith(".csv")) {
             archivo = new File(archivo.getPath() + ".csv");
             // El diálogo confirmó el reemplazo del nombre sin ".csv", no de este: hay que preguntar
             if (archivo.exists() && !Mensajes.confirmar("Ya existe " + archivo.getName() + ". ¿Reemplazarlo?")) {
-                return;
+                return null;
             }
         }
 
@@ -74,6 +76,8 @@ final class ExportarCsv {
                     StandardCharsets.UTF_8);
             Mensajes.mostrar(Alert.AlertType.INFORMATION,
                     "Se exportaron " + tabla.getItems().size() + " fila(s) a " + archivo.getName() + ".");
+            return "tabla: " + nombreSugerido + "; filas: " + tabla.getItems().size()
+                    + "; archivo: " + archivo.getAbsolutePath();
         } catch (IOException ex) {
             // En Windows lo más común es que Excel tenga el archivo abierto y bloqueado.
             // El detalle técnico va solo al registro; la ruta la eligió el usuario, por eso se limpia.
@@ -85,25 +89,11 @@ final class ExportarCsv {
             // Cualquier otro error inesperado al leer las celdas
             Mensajes.mostrar(Alert.AlertType.ERROR, "No se pudo exportar. " + Mensajes.traducirError(ex));
         }
+        return null;
     }
 
+    // La regla vive en util/Csv (la comparte el archivado de registros)
     static String celda(Object valor) {
-        if (valor == null) {
-            return "";
-        }
-        // Los números (incluido el precio, que es un entero en guaraníes) salen sin separador de
-        // miles, para que Excel los tome como números y se puedan sumar
-        if (valor instanceof Number) {
-            return valor.toString();
-        }
-        String texto = valor.toString();
-        // Evita que Excel ejecute como fórmula un texto escrito por el usuario (inyección CSV)
-        if (!texto.isEmpty() && "=+-@\t\r".indexOf(texto.charAt(0)) >= 0) {
-            texto = "'" + texto;
-        }
-        if (texto.contains(";") || texto.contains("\"") || texto.contains("\n") || texto.contains("\r")) {
-            texto = "\"" + texto.replace("\"", "\"\"") + "\"";
-        }
-        return texto;
+        return Csv.celda(valor);
     }
 }

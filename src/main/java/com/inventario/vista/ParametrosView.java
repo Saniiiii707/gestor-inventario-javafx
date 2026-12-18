@@ -1,12 +1,16 @@
 package com.inventario.vista;
 
 import com.inventario.modelo.Parametros;
+import com.inventario.modelo.Rotacion;
+import javafx.collections.FXCollections;
+import javafx.scene.control.ComboBox;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import javafx.scene.Node;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 
@@ -22,6 +26,7 @@ public final class ParametrosView extends VBox {
     private final CheckBox chkNumero = new CheckBox("Exigir al menos un número");
     private final CheckBox chkSimbolo = new CheckBox("Exigir al menos un símbolo");
     private final TextField campoMinutos = new TextField();
+    private final ComboBox<Rotacion> comboRotacion = new ComboBox<>(FXCollections.observableArrayList(Rotacion.values()));
     private final Button btnGuardar = new Button("Guardar parámetros");
 
     public ParametrosView() {
@@ -41,6 +46,9 @@ public final class ParametrosView extends VBox {
                 gris("Se cierra sin usar el teclado ni el ratón. Vale desde el próximo inicio de sesión."),
                 fila("Minutos de inactividad (" + Parametros.MINUTOS_INACTIVIDAD_MIN + " a "
                         + Parametros.MINUTOS_INACTIVIDAD_MAX + "):", campoMinutos),
+                titulo("Registros de auditoría y accesos"),
+                gris("Al iniciar la app, lo de periodos ya cerrados pasa a la carpeta archivo."),
+                fila("Archivar:", comboRotacion),
                 btnGuardar);
     }
 
@@ -56,7 +64,7 @@ public final class ParametrosView extends VBox {
         return etiqueta;
     }
 
-    private static HBox fila(String texto, TextField campo) {
+    private static HBox fila(String texto, Node campo) {
         HBox fila = new HBox(10, new Label(texto), campo);
         fila.setAlignment(Pos.CENTER_LEFT);
         return fila;
@@ -71,20 +79,21 @@ public final class ParametrosView extends VBox {
         chkNumero.setSelected(p.exigirNumero());
         chkSimbolo.setSelected(p.exigirSimbolo());
         campoMinutos.setText(String.valueOf(p.minutosInactividad()));
+        comboRotacion.setValue(p.rotacion());
     }
 
     // Lanza IllegalArgumentException con un mensaje para el usuario si algo no es válido.
     // No toca los campos: lo escrito queda a la vista aunque esté fuera de rango.
     public Parametros getParametrosIngresados() {
         return leer(campoLargo.getText(), chkMayuscula.isSelected(), chkMinuscula.isSelected(),
-                chkNumero.isSelected(), chkSimbolo.isSelected(), campoMinutos.getText());
+                chkNumero.isSelected(), chkSimbolo.isSelected(), campoMinutos.getText(), comboRotacion.getValue());
     }
 
     // Separado de los controles de JavaFX para poder probarlo con JUnit
     static Parametros leer(String largo, boolean mayuscula, boolean minuscula, boolean numero,
-                           boolean simbolo, String minutos) {
+                           boolean simbolo, String minutos, Rotacion rotacion) {
         return new Parametros(entero(largo, "El largo mínimo"), mayuscula, minuscula, numero, simbolo,
-                entero(minutos, "Los minutos de inactividad"));
+                entero(minutos, "Los minutos de inactividad"), rotacion);
     }
 
     private static int entero(String texto, String nombre) {

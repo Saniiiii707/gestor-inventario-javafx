@@ -4,8 +4,6 @@ import com.inventario.modelo.Rol;
 import com.inventario.modelo.Usuario;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
-import java.time.format.ResolverStyle;
 import java.util.List;
 import javafx.beans.binding.Bindings;
 import javafx.beans.binding.BooleanBinding;
@@ -26,15 +24,12 @@ import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
-import javafx.util.StringConverter;
 
 // Modo "nuevo" (sin fila elegida): crear un usuario.
 // Modo "edición" (con fila elegida): cambiar rol, vencimiento, restablecer contraseña, desactivar o reactivar.
 public final class UsuariosView extends VBox {
 
-    // Formato fijo (no depende del idioma del sistema). STRICT rechaza fechas como 31/02/2027.
-    private static final DateTimeFormatter FORMATO_FECHA =
-            DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
+    private static final DateTimeFormatter FORMATO_FECHA = CampoFecha.FORMATO;
 
     private final ObservableList<Usuario> usuarios = FXCollections.observableArrayList();
     private final TableView<Usuario> tabla = new TableView<>(usuarios);
@@ -96,8 +91,7 @@ public final class UsuariosView extends VBox {
             if (elegido != null) {
                 campoUsuario.setText(elegido.getUsername());
                 comboRol.setValue(elegido.getRol());
-                campoVence.setValue(elegido.getVenceEl());
-                campoVence.getEditor().setText(elegido.getVenceEl() == null ? "" : FORMATO_FECHA.format(elegido.getVenceEl()));
+                CampoFecha.mostrar(campoVence, elegido.getVenceEl());
                 campoContrasena.limpiar();
                 campoRepetir.limpiar();
             }
@@ -108,20 +102,7 @@ public final class UsuariosView extends VBox {
         comboRol.setPromptText("Rol");
         campoVence.setPromptText("Vence (dd/mm/aaaa)");
         campoVence.setPrefWidth(170);
-        campoVence.setConverter(new StringConverter<>() {
-            @Override public String toString(LocalDate fecha) {
-                return fecha == null ? "" : FORMATO_FECHA.format(fecha);
-            }
-            @Override public LocalDate fromString(String texto) {
-                // Si el texto no es una fecha, el campo conserva el valor anterior; getVencimientoIngresado
-                // vuelve a leer el texto y avisa
-                try {
-                    return texto == null || texto.isBlank() ? null : LocalDate.parse(texto.strip(), FORMATO_FECHA);
-                } catch (DateTimeParseException ex) {
-                    return campoVence.getValue();
-                }
-            }
-        });
+        CampoFecha.configurar(campoVence);
         reglas.setWrapText(true);
         reglas.setStyle("-fx-text-fill: gray;");
 
@@ -186,17 +167,9 @@ public final class UsuariosView extends VBox {
     // Lee el texto escrito (no solo el valor elegido en el calendario: el DatePicker no lo toma
     // hasta que se pulsa Enter o se cambia de campo). Vacío = no vence.
     public LocalDate getVencimientoIngresado() {
-        String texto = campoVence.getEditor().getText();
-        if (texto == null || texto.isBlank()) {
-            return null;
-        }
-        try {
-            return LocalDate.parse(texto.strip(), FORMATO_FECHA);
-        } catch (DateTimeParseException ex) {
-            throw new IllegalArgumentException(
-                    "La fecha de vencimiento no es válida. Escríbela como dd/mm/aaaa (por ejemplo 31/12/2027) "
-                    + "o déjala vacía si la cuenta no vence.", ex);
-        }
+        return CampoFecha.leer(campoVence,
+                "La fecha de vencimiento no es válida. Escríbela como dd/mm/aaaa (por ejemplo 31/12/2027) "
+                + "o déjala vacía si la cuenta no vence.");
     }
 
     private static String estado(Usuario u) {
@@ -223,8 +196,7 @@ public final class UsuariosView extends VBox {
         tabla.getSelectionModel().clearSelection();   // primero, para que el campo usuario se reactive
         campoUsuario.clear();
         comboRol.setValue(null);
-        campoVence.setValue(null);
-        campoVence.getEditor().clear();
+        CampoFecha.mostrar(campoVence, null);
         campoContrasena.limpiar();
         campoRepetir.limpiar();
     }

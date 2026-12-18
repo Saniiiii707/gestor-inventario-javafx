@@ -3,6 +3,7 @@ package com.inventario.controlador;
 import com.inventario.dao.CategoriaDAO;
 import com.inventario.dao.ProductoDAO;
 import com.inventario.dao.ProveedorDAO;
+import com.inventario.modelo.AccionAuditada;
 import com.inventario.modelo.Categoria;
 import com.inventario.modelo.Producto;
 import com.inventario.vista.Mensajes;
@@ -47,7 +48,10 @@ public final class ProductosController {
             Mensajes.mostrar(Alert.AlertType.WARNING, "No tienes permiso para exportar.");
             return;
         }
-        vista.exportarCsv();
+        String exportado = vista.exportarCsv();
+        if (exportado != null) {
+            Auditar.accion(usuario, AccionAuditada.EXPORTACION_CSV, exportado);
+        }
     }
 
     // Aunque la vista oculte el formulario, se vuelve a comprobar aquí
@@ -74,7 +78,7 @@ public final class ProductosController {
     private void agregar() {
         if (!tienePermiso()) return;
         try {
-            productoDAO.insertar(leerFormulario());
+            productoDAO.insertar(leerFormulario(), usuario.getId());
             vista.limpiarFormulario();
             recargar();
         } catch (NumberFormatException ex) {
@@ -96,7 +100,7 @@ public final class ProductosController {
         try {
             Producto editado = leerFormulario();
             editado.setId(seleccionado.getId());
-            productoDAO.actualizar(editado);
+            productoDAO.actualizar(editado, usuario.getId());
             vista.limpiarFormulario();
             recargar();
         } catch (NumberFormatException ex) {
@@ -119,7 +123,7 @@ public final class ProductosController {
             return;
         }
         try {
-            productoDAO.eliminar(seleccionado.getId());
+            productoDAO.eliminar(seleccionado.getId(), usuario.getId());
             vista.limpiarFormulario();
             recargar();
         } catch (RuntimeException ex) {

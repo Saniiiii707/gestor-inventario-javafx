@@ -52,12 +52,15 @@
          traer el nombre de un producto) pasan por Registro.limpiar, que escribe \r, \n, \u2028,
          \u2029 y \u0085 como texto (probado en RegistroTest).
          FindSecBugs no sigue esa limpieza a otro método, por eso avisa igual. La exclusión
-         vale solo para estos dos métodos: un registro nuevo en otro método de App se revisa. -->
+         vale solo para estos métodos: un registro nuevo en otro método de App se revisa.
+         archivarRegistros (paso 5) solo registra el nombre de tabla, la cantidad, el nombre de
+         archivo que arma la propia app (tabla + fechas) y la SHA-256: nada que escriba el usuario. -->
     <Match>
         <Class name="com.inventario.App"/>
         <Or>
             <Method name="prepararDatos"/>
             <Method name="guardarCopiaDeSeguridad"/>
+            <Method name="archivarRegistros"/>
         </Or>
         <Bug pattern="CRLF_INJECTION_LOGS"/>
     </Match>
@@ -105,5 +108,24 @@
     <Match>
         <Class name="com.inventario.vista.VigilanteInactividad"/>
         <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+
+    <!-- ArchivoRegistros (paso 5): el SQL de cada tabla está escrito en el propio código, en la
+         lista fija TABLAS (un record por tabla); FindSecBugs no ve que un campo de record es
+         constante. Los datos (fecha de corte, id máximo) van siempre como parámetros "?". -->
+    <Match>
+        <Class name="com.inventario.dao.ArchivoRegistros"/>
+        <Or>
+            <Bug pattern="SQL_INJECTION_JDBC"/>
+            <Bug pattern="SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING"/>
+        </Or>
+    </Match>
+
+    <!-- Auditar.accion solo registra el nombre de la acción (una constante del enum
+         AccionAuditada), nunca el detalle, que puede traer una ruta elegida por el usuario. -->
+    <Match>
+        <Class name="com.inventario.controlador.Auditar"/>
+        <Method name="accion"/>
+        <Bug pattern="CRLF_INJECTION_LOGS"/>
     </Match>
 </FindBugsFilter>

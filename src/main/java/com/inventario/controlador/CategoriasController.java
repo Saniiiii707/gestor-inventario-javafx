@@ -38,7 +38,7 @@ public final class CategoriasController {
     private void agregar() {
         if (!tienePermiso()) return;
         try {
-            dao.insertar(new Categoria(vista.getNombreIngresado()));
+            dao.insertar(new Categoria(vista.getNombreIngresado()), usuario.getId());
             vista.limpiarFormulario();
             recargar();
         } catch (IllegalArgumentException ex) {
@@ -58,7 +58,7 @@ public final class CategoriasController {
         try {
             Categoria editada = new Categoria(vista.getNombreIngresado());
             editada.setId(seleccionada.getId());
-            dao.actualizar(editada);
+            dao.actualizar(editada, usuario.getId());
             vista.limpiarFormulario();
             recargar();
         } catch (IllegalArgumentException ex) {
@@ -79,7 +79,7 @@ public final class CategoriasController {
             return;
         }
         try {
-            dao.eliminar(seleccionada.getId());
+            dao.eliminar(seleccionada.getId(), usuario.getId());
             vista.limpiarFormulario();
             recargar();
         } catch (RuntimeException ex) {

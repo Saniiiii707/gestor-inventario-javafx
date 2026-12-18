@@ -91,7 +91,7 @@ public final class UsuariosController {
 
         // e) Guardar
         try {
-            dao.crear(nuevo, contrasena);
+            dao.crear(nuevo, contrasena, sesion.getId());
             Mensajes.mostrar(Alert.AlertType.INFORMATION,
                     "Usuario \"" + nuevo.getUsername() + "\" creado como " + nuevo.getRol() + ".\n"
                     + "Deberá cambiar la contraseña la primera vez que inicie sesión.");
@@ -156,7 +156,7 @@ public final class UsuariosController {
         if (!Mensajes.confirmar("¿Cambiar el rol de \"" + elegido.getUsername() + "\" a " + nuevoRol + "?")) {
             return;
         }
-        ejecutar(() -> dao.cambiarRol(elegido.getId(), nuevoRol),
+        ejecutar(() -> dao.cambiarRol(elegido.getId(), nuevoRol, sesion.getId()),
                 "\"" + elegido.getUsername() + "\" ahora es " + nuevoRol + ".");
     }
 
@@ -174,7 +174,7 @@ public final class UsuariosController {
                 + "Al pasar esa fecha la cuenta se desactiva hasta que un administrador la renueve.")) {
             return;
         }
-        ejecutar(() -> dao.cambiarVencimiento(elegido.getId(), fecha),
+        ejecutar(() -> dao.cambiarVencimiento(elegido.getId(), fecha, sesion.getId()),
                 "\"" + elegido.getUsername() + "\" quedó " + texto + ".");
     }
 
@@ -187,7 +187,7 @@ public final class UsuariosController {
                 + "No podrá iniciar sesión, pero su historial de movimientos se conserva.")) {
             return;
         }
-        ejecutar(() -> dao.desactivar(elegido.getId()),
+        ejecutar(() -> dao.desactivar(elegido.getId(), sesion.getId()),
                 "\"" + elegido.getUsername() + "\" fue desactivado.");
     }
 
@@ -196,7 +196,7 @@ public final class UsuariosController {
         if (elegido == null) {
             return;
         }
-        ejecutar(() -> dao.reactivar(elegido.getId()),
+        ejecutar(() -> dao.reactivar(elegido.getId(), sesion.getId()),
                 "\"" + elegido.getUsername() + "\" fue reactivado.");
     }
 
@@ -213,7 +213,7 @@ public final class UsuariosController {
         if (!Mensajes.confirmar("¿Restablecer la contraseña de \"" + elegido.getUsername() + "\"?")) {
             return;
         }
-        ejecutar(() -> dao.restablecerContrasena(elegido.getId(), contrasena),
+        ejecutar(() -> dao.restablecerContrasena(elegido.getId(), contrasena, sesion.getId()),
                 "Contraseña de \"" + elegido.getUsername() + "\" restablecida.\n"
                 + "Comunícasela en persona. Deberá cambiarla al iniciar sesión.",
                 vista::limpiarContrasenas);

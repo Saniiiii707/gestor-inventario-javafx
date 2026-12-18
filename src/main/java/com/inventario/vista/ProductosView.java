@@ -265,8 +265,9 @@ public final class ProductosView extends VBox {
 
     public void setOnExportar(Runnable accion) { btnExportar.setOnAction(e -> accion.run()); }
 
-    // Guarda las filas visibles en un CSV (el controlador ya comprobó el permiso)
-    public void exportarCsv() { ExportarCsv.exportar(tabla, "productos"); }
+    // Guarda las filas visibles en un CSV (el controlador ya comprobó el permiso).
+    // Devuelve qué se exportó, para la auditoría, o null si no se exportó nada.
+    public String exportarCsv() { return ExportarCsv.exportar(tabla, "productos"); }
 
 
     // Solo lectura: oculta el formulario sin dejar el hueco; la tabla y la alerta siguen visibles

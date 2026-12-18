@@ -38,10 +38,10 @@ public final class ParametrosController {
             return;
         }
         try {
-            dao.guardar(nuevos);
+            dao.guardar(nuevos, sesion.getId());
             Mensajes.mostrar(Alert.AlertType.INFORMATION, "Parámetros guardados.\n"
                     + "La política de contraseñas vale desde ahora; el tiempo de inactividad, "
-                    + "desde el próximo inicio de sesión.");
+                    + "desde el próximo inicio de sesión; el archivado, desde el próximo inicio de la aplicación.");
             recargar();
         } catch (RuntimeException ex) {
             Mensajes.mostrar(Alert.AlertType.ERROR, Mensajes.traducirError(ex));

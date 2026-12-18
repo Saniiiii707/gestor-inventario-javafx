@@ -219,4 +219,35 @@ class ModeloTest {
                     new Parametros(10, true, false, true, false, 15).describirPolitica());
         }
     }
+
+    @Nested
+    class RotacionTest {
+
+        // Jueves 18/12/2026
+        private final LocalDate hoy = LocalDate.of(2026, 12, 18);
+
+        @Test
+        void inicioDeCadaPeriodo() {
+            assertEquals(hoy, Rotacion.DIARIA.inicioDelPeriodo(hoy));
+            assertEquals(LocalDate.of(2026, 12, 14), Rotacion.SEMANAL.inicioDelPeriodo(hoy));   // lunes
+            assertEquals(LocalDate.of(2026, 12, 1), Rotacion.MENSUAL.inicioDelPeriodo(hoy));
+        }
+
+        @Test
+        void bordes() {
+            LocalDate lunes = LocalDate.of(2026, 12, 14);
+            assertEquals(lunes, Rotacion.SEMANAL.inicioDelPeriodo(lunes));
+            assertEquals(lunes, Rotacion.SEMANAL.inicioDelPeriodo(LocalDate.of(2026, 12, 20)));   // domingo
+            LocalDate primeroDeEnero = LocalDate.of(2027, 1, 1);
+            assertEquals(primeroDeEnero, Rotacion.MENSUAL.inicioDelPeriodo(primeroDeEnero));
+            assertEquals(LocalDate.of(2026, 12, 28), Rotacion.SEMANAL.inicioDelPeriodo(primeroDeEnero));
+        }
+
+        @Test
+        void porDefectoEsMensualYEsObligatoria() {
+            assertEquals(Rotacion.MENSUAL, Parametros.porDefecto().rotacion());
+            assertThrows(IllegalArgumentException.class,
+                    () -> new Parametros(15, false, false, false, false, 15, null));
+        }
+    }
 }

@@ -148,7 +148,7 @@ class MigracionPrecioTest {
 
         assertEquals(3, contador());
         Producto nuevo = new Producto("Nuevo", 100, 1, 1, null);
-        new ProductoDAO().insertar(nuevo);
+        new ProductoDAO().insertar(nuevo, 1);
         assertEquals(4, nuevo.getId());
     }
 
@@ -160,7 +160,7 @@ class MigracionPrecioTest {
         assertEquals(0, BaseTemporal.numero("SELECT coalesce(max(seq), 0) FROM sqlite_sequence WHERE name = 'productos'"));
         assertEquals(0, BaseTemporal.numero("SELECT count(*) FROM sqlite_sequence WHERE name = 'productos_nueva'"));
         Producto primero = new Producto("Primero", 100, 1, 1, null);
-        new ProductoDAO().insertar(primero);
+        new ProductoDAO().insertar(primero, 1);
         assertEquals(1, primero.getId());
     }
 
@@ -178,7 +178,7 @@ class MigracionPrecioTest {
         assertEquals(3, contador());
         assertEquals(0, BaseTemporal.numero("SELECT count(*) FROM sqlite_sequence WHERE name = 'productos_nueva'"));
         Producto nuevo = new Producto("Nuevo", 100, 1, 1, null);
-        new ProductoDAO().insertar(nuevo);
+        new ProductoDAO().insertar(nuevo, 1);
         assertEquals(4, nuevo.getId());
     }
 

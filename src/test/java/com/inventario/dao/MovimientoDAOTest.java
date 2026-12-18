@@ -22,9 +22,9 @@ class MovimientoDAOTest extends BaseTemporal {
     @BeforeEach
     void crearProducto() {
         Categoria categoria = new Categoria("Bebidas");
-        new CategoriaDAO().insertar(categoria);
+        new CategoriaDAO().insertar(categoria, 1);
         Producto p = new Producto("Agua", 5000, 2, categoria.getId(), null);
-        new ProductoDAO().insertar(p);
+        new ProductoDAO().insertar(p, 1);
         producto = p.getId();
     }
 

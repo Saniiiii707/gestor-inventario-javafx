@@ -1,8 +1,8 @@
 # Guía de usuario
 
 Esta guía es para el dueño o el encargado del negocio que administra el Gestor de inventario.
-Explica qué hace cada opción y por qué. Por ahora cubre las pestañas **Usuarios** y
-**Parámetros**; se irá completando con el resto de la aplicación.
+Explica qué hace cada opción y por qué. Por ahora cubre las pestañas **Usuarios**,
+**Parámetros** y **Auditoría**; se irá completando con el resto de la aplicación.
 
 ## Quién puede hacer qué
 
@@ -10,7 +10,7 @@ La aplicación tiene dos tipos de cuenta (roles):
 
 - **Administrador:** puede hacer todo. Maneja el catálogo (productos, categorías y
   proveedores), registra ajustes de stock, crea y administra las cuentas, cambia los
-  parámetros de seguridad, exporta a CSV y guarda copias de seguridad.
+  parámetros de seguridad, consulta la auditoría, exporta a CSV y guarda copias de seguridad.
 - **Vendedor:** consulta los productos y registra entradas y salidas de mercadería. No ve
   las pestañas de administración ni los botones de exportar y de copia de seguridad.
 
@@ -117,3 +117,62 @@ Así, si alguien se olvida de cerrar la sesión, otra persona no puede usar su c
 - Si se cierra mientras está abierta la ventana para elegir dónde guardar un archivo (copia
   de seguridad o CSV), el archivo no se guarda.
 - **Cuándo vale el cambio:** desde el próximo inicio de sesión.
+
+### Archivado de registros
+
+La aplicación guarda dos registros: la **auditoría** (quién cambió qué) y los **accesos** (cada
+intento de iniciar sesión). Para que la base no crezca sin fin, cada vez que se abre la
+aplicación lo de los periodos ya terminados pasa a la carpeta `archivo/`:
+
+- **Mensual** (por defecto): al abrirla en diciembre, pasa todo lo de noviembre y antes.
+- **Semanal:** pasa lo de las semanas anteriores (la semana empieza el lunes).
+- **Diaria:** pasa todo lo de días anteriores.
+
+Lo archivado ya no aparece en la pestaña Auditoría, pero no se pierde: queda en archivos CSV
+que se abren con Excel. La aplicación primero guarda el archivo, lo vuelve a leer para
+comprobar que quedó bien y recién entonces lo borra de la base. **Esos archivos nunca se
+borran solos.** Si algo falla, no se borra nada y se vuelve a intentar la próxima vez.
+
+- **Cuándo vale el cambio:** la próxima vez que se abra la aplicación.
+
+## Auditoría (solo administrador)
+
+Muestra quién hizo cada cambio importante, cuándo, y cómo estaba antes y cómo quedó. Sirve
+para aclarar dudas ("¿quién cambió este precio?") y para detectar usos indebidos.
+
+Arriba se elige qué ver:
+
+- **Auditoría:** cambios en cuentas (altas, roles, vencimientos, desactivaciones,
+  contraseñas restablecidas o cambiadas), en los parámetros, en categorías, proveedores y
+  productos (incluido cada cambio de precio, que aparece aparte), las copias de seguridad
+  manuales, las exportaciones a CSV y los cierres de sesión (a mano o por inactividad).
+  Cuando lo hace la propia aplicación (por ejemplo, desactivar una cuenta vencida o archivar
+  registros) aparece como **Sistema**.
+- **Accesos:** cada intento de inicio de sesión, con su resultado (correcto, contraseña
+  incorrecta, bloqueo activado, cuenta bloqueada, cuenta inactiva, usuario inexistente). Varios intentos fallidos
+  seguidos pueden indicar que alguien intenta adivinar una contraseña.
+
+Se puede filtrar por fechas (**Desde** y **Hasta**, ambas incluidas), por usuario y por
+acción, y pulsar **Buscar**. **Quitar filtros** vuelve a mostrar todo. Se muestran como
+máximo las 5.000 filas más recientes; si hay más, acota las fechas.
+
+**Las contraseñas nunca aparecen:** solo queda registrado que se cambiaron o restablecieron.
+
+Nadie puede modificar ni borrar la auditoría desde la aplicación; solo se mueve a `archivo/`
+con el archivado. En el registro del archivado queda una "huella" (SHA-256) de cada archivo,
+que permite comprobar si alguien lo modificó después.
+
+### Respaldar la carpeta archivo
+
+La **copia de seguridad no incluye la carpeta `archivo/`**: guarda solo la base de datos.
+Respalda esa carpeta aparte (por ejemplo, copiándola a un pendrive o a la nube una vez al
+mes). Está dentro de la carpeta de datos de la aplicación:
+
+- Windows: `%APPDATA%\inventario-app\archivo`
+- Linux: `~/.local/share/inventario-app/archivo`
+
+### Registro de errores
+
+Aparte de la auditoría, la aplicación guarda un **registro de errores** en la carpeta `logs/`.
+No es un registro de auditoría: sirve para que un técnico vea qué falló. Se renueva por
+tamaño (guarda los últimos 5 MB) y nunca contiene contraseñas.

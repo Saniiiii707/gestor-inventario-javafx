@@ -69,6 +69,8 @@ public final class Usuario {
 
     public boolean puedeCambiarParametros(){ return esAdmin(); }
 
+    public boolean puedeVerAuditoria(){ return esAdmin(); }
+
     // Exportar a CSV saca de una vez precios, proveedores e historial: solo ADMIN
     public boolean puedeExportar(){ return esAdmin(); }
 }
