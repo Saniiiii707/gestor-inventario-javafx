@@ -10,6 +10,7 @@ public final class Usuario {
     private Rol rol;
     private boolean activo;
     private LocalDate venceEl;   // null = la cuenta no vence
+    private boolean dobleFactor; // tiene el doble factor activado (solo para mostrar)
 
     public Usuario(String username, Rol rol) {
         setUsername(username);
@@ -55,7 +56,13 @@ public final class Usuario {
         return venceEl != null && venceEl.isBefore(hoy);
     }
 
+    public boolean isDobleFactor() { return dobleFactor; }
+    public void setDobleFactor(boolean dobleFactor) { this.dobleFactor = dobleFactor; }
+
     public boolean esAdmin() { return rol == Rol.ADMIN; }
+
+    // Paso 6: el doble factor es obligatorio para quien administra (plan aprobado 2026-12-18)
+    public boolean debeUsarDobleFactor() { return esAdmin(); }
 
     public boolean puedeEditarCatalogo() { return esAdmin(); }
 

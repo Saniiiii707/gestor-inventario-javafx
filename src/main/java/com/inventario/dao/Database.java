@@ -134,12 +134,18 @@ public class Database{
             """,
             """
             CREATE TABLE IF NOT EXISTS registro_accesos(
+            """ + COLUMNAS_REGISTRO_ACCESOS + ")",
+            // Paso 6: códigos de recuperación del doble factor. El prefijo (4 caracteres) va en
+            // claro solo para encontrar la fila; el código entero se guarda con BCrypt.
+            // usado_el: fecha de uso (NULL = sin usar); no se borran al usarse.
+            """
+            CREATE TABLE IF NOT EXISTS codigos_recuperacion (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                fecha TEXT NOT NULL DEFAULT (datetime('now','localtime')),
-                usuario_intentado TEXT NOT NULL,
-                usuario_id INTEGER,
-                resultado TEXT NOT NULL CHECK (resultado IN ('CORRECTO', 'CONTRASENA_INCORRECTA',
-                    'BLOQUEO_ACTIVADO', 'CUENTA_BLOQUEADA', 'CUENTA_INACTIVA', 'USUARIO_INEXISTENTE')),
+                usuario_id INTEGER NOT NULL,
+                prefijo TEXT NOT NULL,
+                hash TEXT NOT NULL,
+                usado_el TEXT,
+                UNIQUE (usuario_id, prefijo),
                 FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
             )
             """,
@@ -224,6 +230,16 @@ public class Database{
                     "TEXT NOT NULL DEFAULT 'MENSUAL' CHECK (rotacion IN ('DIARIA', 'SEMANAL', 'MENSUAL'))");
             // Paso 5: nombre del registro en el momento del evento (para bases creadas antes)
             agregarColumnaSiFalta(conn, "auditoria", "entidad_nombre", "TEXT");
+            // Paso 6: doble factor. La clave TOTP va sin cifrar (decidido con el auditor): NIST
+            // SP 800-63B-4 §3.1.5.2 pide proteger la clave con control de acceso (la base tiene
+            // permisos 600) y RFC 6238 §5.1 solo recomienda cifrarla con hardware resistente a la
+            // manipulación, que una app de escritorio no tiene. Cifrarla con una clave guardada
+            // en la misma PC no protegería nada (por lo mismo se descartó SQLCipher).
+            agregarColumnaSiFalta(conn, "usuarios", "totp_clave",
+                    "BLOB CHECK (totp_clave IS NULL OR length(totp_clave) = 20)");
+            // Último intervalo de 30 s aceptado: RFC 6238 §5.2, un código no vale dos veces
+            agregarColumnaSiFalta(conn, "usuarios", "totp_ultimo_paso", "INTEGER");
+            ampliarResultadosDeAcceso(conn);
 
             List<PrecioRedondeado> redondeados =
                     migrarPrecioAEnteros(conn, copiaAntesDeMigrarPrecio, despuesDeBorrarTablaVieja);
@@ -253,6 +269,64 @@ public class Database{
         }
     }
 
+    // Columnas de registro_accesos (paso 6: se agrega CODIGO_INCORRECTO al CHECK). Los valores
+    // del CHECK son los de modelo/ResultadoAcceso (RegistroAccesoTest prueba que coincidan).
+    private static final String COLUMNAS_REGISTRO_ACCESOS = """
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fecha TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                usuario_intentado TEXT NOT NULL,
+                usuario_id INTEGER,
+                resultado TEXT NOT NULL CHECK (resultado IN ('CORRECTO', 'CONTRASENA_INCORRECTA',
+                    'BLOQUEO_ACTIVADO', 'CUENTA_BLOQUEADA', 'CUENTA_INACTIVA', 'USUARIO_INEXISTENTE',
+                    'CODIGO_INCORRECTO')),
+                FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
+            """;
+
+    // Paso 6: SQLite no puede cambiar un CHECK, así que registro_accesos se rehace siguiendo
+    // sqlite.org/lang_altertable.html, sección 7, en una transacción: tabla nueva (sin IF NOT
+    // EXISTS), copia con las columnas nombradas, borrar, renombrar y restaurar el contador de ids
+    // (los archivos de archivo/ tienen los ids viejos: no deben repetirse). Ninguna tabla apunta
+    // a registro_accesos, así que foreign_keys puede seguir activo. Si algo falla, rollback y la
+    // tabla queda como estaba (la app sigue, pero no podrá registrar CODIGO_INCORRECTO).
+    private static void ampliarResultadosDeAcceso(Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery(
+                     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'registro_accesos'")) {
+            if (!rs.next() || rs.getString(1).contains("'CODIGO_INCORRECTO'")) {
+                return;   // ya tiene el valor nuevo
+            }
+        }
+        conn.setAutoCommit(false);
+        boolean transaccionCerrada = true;
+        try {
+            Long contador = contadorDeIds(conn, "registro_accesos");
+            try (Statement st = conn.createStatement()) {
+                st.execute("CREATE TABLE registro_accesos_nueva (" + COLUMNAS_REGISTRO_ACCESOS + ")");
+                st.execute("""
+                    INSERT INTO registro_accesos_nueva (id, fecha, usuario_intentado, usuario_id, resultado)
+                    SELECT id, fecha, usuario_intentado, usuario_id, resultado FROM registro_accesos
+                    """);
+                st.execute("DROP TABLE registro_accesos");
+                st.execute("ALTER TABLE registro_accesos_nueva RENAME TO registro_accesos");
+            }
+            restaurarContadorDeIds(conn, "registro_accesos", contador);
+            conn.commit();
+            LOG.info("registro_accesos acepta ahora el resultado CODIGO_INCORRECTO.");
+        } catch (SQLException | RuntimeException e) {
+            try {
+                conn.rollback();
+            } catch (SQLException errorRollback) {
+                e.addSuppressed(errorRollback);
+                transaccionCerrada = false;   // sin setAutoCommit(true): haría COMMIT de lo pendiente
+            }
+            throw e;
+        } finally {
+            if (transaccionCerrada) {
+                conn.setAutoCommit(true);
+            }
+        }
+    }
+
     // Paso 3 (Calidad II): productos.precio pasa de REAL a INTEGER (guaraníes sin céntimos).
     // SQLite no puede cambiar el tipo de una columna, así que se rehace la tabla siguiendo el
     // procedimiento oficial (sqlite.org/lang_altertable.html, sección 7): foreign_keys apagado,
@@ -278,7 +352,7 @@ public class Database{
         boolean transaccionCerrada = true;
         try {
             List<PrecioRedondeado> redondeados = redondearPrecios(conn);
-            Long contador = contadorDeIds(conn);
+            Long contador = contadorDeIds(conn, "productos");
 
             try (Statement st = conn.createStatement()) {
                 // Sin IF NOT EXISTS: una tabla sobrante con este nombre no se reutiliza
@@ -296,7 +370,7 @@ public class Database{
                 despuesDeBorrarTablaVieja.run();
                 st.execute("ALTER TABLE productos_nueva RENAME TO productos");
             }
-            restaurarContadorDeIds(conn, contador);
+            restaurarContadorDeIds(conn, "productos", contador);
 
             // Solo cancelan las referencias rotas que aparecieron con la migración
             Set<String> nuevas = referenciasRotas(conn);
@@ -459,27 +533,29 @@ public class Database{
     // AUTOINCREMENT guarda el último id usado en sqlite_sequence. Al borrar la tabla vieja se
     // pierde, y la nueva lo calcularía con el id más alto que queda: si se había borrado el
     // último producto, se reutilizaría su id. Por eso se guarda y se restaura.
-    private static Long contadorDeIds(Connection conn) throws SQLException {
-        try (Statement st = conn.createStatement();
-             ResultSet rs = st.executeQuery("SELECT seq FROM sqlite_sequence WHERE name = 'productos'")) {
-            return rs.next() ? rs.getLong(1) : null;
+    private static Long contadorDeIds(Connection conn, String tabla) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT seq FROM sqlite_sequence WHERE name = ?")) {
+            ps.setString(1, tabla);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : null;
+            }
         }
     }
 
-    private static void restaurarContadorDeIds(Connection conn, Long contador) throws SQLException {
+    private static void restaurarContadorDeIds(Connection conn, String tabla, Long contador) throws SQLException {
         if (contador == null) {
             return;
         }
-        try (PreparedStatement ps = conn.prepareStatement(
-                "UPDATE sqlite_sequence SET seq = ? WHERE name = 'productos'")) {
+        try (PreparedStatement ps = conn.prepareStatement("UPDATE sqlite_sequence SET seq = ? WHERE name = ?")) {
             ps.setLong(1, contador);
+            ps.setString(2, tabla);
             if (ps.executeUpdate() > 0) {
                 return;
             }
         }
-        try (PreparedStatement ps = conn.prepareStatement(
-                "INSERT INTO sqlite_sequence (name, seq) VALUES ('productos', ?)")) {
-            ps.setLong(1, contador);
+        try (PreparedStatement ps = conn.prepareStatement("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)")) {
+            ps.setString(1, tabla);
+            ps.setLong(2, contador);
             ps.executeUpdate();
         }
     }

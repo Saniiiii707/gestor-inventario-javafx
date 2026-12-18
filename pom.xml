@@ -50,6 +50,13 @@
             <artifactId>bcrypt</artifactId>
             <version>0.10.2</version>
         </dependency>
+        <!-- Paso 6: código QR para activar el doble factor. Versión fija; sin dependencias.
+             SHA-1 del jar verificado con Maven Central: 955fcd6bcd0723ddfb8ee6ed502d5fdf0e9676a9 -->
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>core</artifactId>
+            <version>3.5.4</version>
+        </dependency>
         <!-- Solo para las pruebas: no entra en el programa final -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

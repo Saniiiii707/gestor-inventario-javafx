@@ -21,6 +21,7 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
@@ -48,6 +49,7 @@ public final class UsuariosView extends VBox {
     private final Button btnRestablecer = new Button("Restablecer contraseña");
     private final Button btnDesactivar = new Button("Desactivar");
     private final Button btnReactivar = new Button("Reactivar");
+    private final Button btnReiniciarDobleFactor = new Button("Reiniciar doble factor");
     private final Button btnLimpiar = new Button("Limpiar");
 
     private int idSesion;   // quien inició sesión: no puede modificarse a sí mismo
@@ -79,12 +81,18 @@ public final class UsuariosView extends VBox {
                 c.getValue().getVenceEl() == null ? "No vence" : FORMATO_FECHA.format(c.getValue().getVenceEl())));
         colVence.setPrefWidth(110);
 
+        // Paso 6: solo los ADMIN lo usan (obligatorio); para un vendedor no aplica
+        TableColumn<Usuario, String> colDobleFactor = new TableColumn<>("Doble factor");
+        colDobleFactor.setCellValueFactory(c -> new SimpleStringProperty(dobleFactor(c.getValue())));
+        colDobleFactor.setPrefWidth(110);
+
         // De a una (con add y no addAll): así no aparece el aviso "unchecked"
         tabla.getColumns().add(colId);
         tabla.getColumns().add(colUsuario);
         tabla.getColumns().add(colRol);
         tabla.getColumns().add(colEstado);
         tabla.getColumns().add(colVence);
+        tabla.getColumns().add(colDobleFactor);
 
         // Al elegir una fila, el formulario muestra a ese usuario
         tabla.getSelectionModel().selectedItemProperty().addListener((obs, anterior, elegido) -> {
@@ -135,6 +143,10 @@ public final class UsuariosView extends VBox {
                 .or(campoContrasena.textProperty().isEmpty()));
         btnDesactivar.disableProperty().bind(elegidoActivo.not().or(esPropio));
         btnReactivar.disableProperty().bind(elegidoInactivo.not().or(esPropio));
+        BooleanBinding elegidoConDobleFactor = Bindings.createBooleanBinding(
+                () -> getSeleccionado() != null && getSeleccionado().isDobleFactor(),
+                tabla.getSelectionModel().selectedItemProperty());
+        btnReiniciarDobleFactor.disableProperty().bind(elegidoConDobleFactor.not().or(esPropio));
         btnLimpiar.setOnAction(e -> limpiarFormulario());
 
         HBox fila1 = new HBox(10, campoUsuario, comboRol, campoVence);
@@ -142,8 +154,8 @@ public final class UsuariosView extends VBox {
         fila2.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(campoContrasena, Priority.ALWAYS);
         HBox.setHgrow(campoRepetir, Priority.ALWAYS);
-        HBox botones = new HBox(10, btnCrear, btnCambiarRol, btnVencimiento, btnRestablecer,
-                btnDesactivar, btnReactivar, btnLimpiar);
+        FlowPane botones = new FlowPane(10, 8, btnCrear, btnCambiarRol, btnVencimiento, btnRestablecer,
+                btnDesactivar, btnReactivar, btnReiniciarDobleFactor, btnLimpiar);
 
         getChildren().addAll(
                 fila1,
@@ -170,6 +182,13 @@ public final class UsuariosView extends VBox {
         return CampoFecha.leer(campoVence,
                 "La fecha de vencimiento no es válida. Escríbela como dd/mm/aaaa (por ejemplo 31/12/2027) "
                 + "o déjala vacía si la cuenta no vence.");
+    }
+
+    private static String dobleFactor(Usuario u) {
+        if (!u.debeUsarDobleFactor()) {
+            return "No aplica";
+        }
+        return u.isDobleFactor() ? "Activado" : "Pendiente";
     }
 
     private static String estado(Usuario u) {
@@ -207,4 +226,5 @@ public final class UsuariosView extends VBox {
     public void setOnRestablecer(Runnable accion) { btnRestablecer.setOnAction(e -> accion.run()); }
     public void setOnDesactivar(Runnable accion) { btnDesactivar.setOnAction(e -> accion.run()); }
     public void setOnReactivar(Runnable accion) { btnReactivar.setOnAction(e -> accion.run()); }
+    public void setOnReiniciarDobleFactor(Runnable accion) { btnReiniciarDobleFactor.setOnAction(e -> accion.run()); }
 }

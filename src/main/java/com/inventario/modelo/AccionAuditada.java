@@ -27,7 +27,11 @@ public enum AccionAuditada {
     EXPORTACION_CSV("Exportación a CSV"),
     SESION_CERRADA("Sesión cerrada"),
     SESION_EXPIRADA("Sesión cerrada por inactividad"),
-    REGISTROS_ARCHIVADOS("Registros archivados");
+    REGISTROS_ARCHIVADOS("Registros archivados"),
+    // Paso 6. Nunca llevan la clave TOTP ni los códigos (ni su prefijo)
+    DOBLE_FACTOR_ACTIVADO("Doble factor activado"),
+    DOBLE_FACTOR_REINICIADO("Doble factor reiniciado"),
+    CODIGO_RECUPERACION_USADO("Código de recuperación usado");
 
     private final String texto;
 

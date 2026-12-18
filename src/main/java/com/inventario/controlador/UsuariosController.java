@@ -1,6 +1,7 @@
 package com.inventario.controlador;
 
 import com.inventario.dao.ConfiguracionDAO;
+import com.inventario.dao.DobleFactorDAO;
 import com.inventario.dao.UsuarioDAO;
 import com.inventario.modelo.Rol;
 import com.inventario.modelo.Usuario;
@@ -27,6 +28,7 @@ public final class UsuariosController {
         vista.setOnRestablecer(this::restablecerContrasena);
         vista.setOnDesactivar(this::desactivar);
         vista.setOnReactivar(this::reactivar);
+        vista.setOnReiniciarDobleFactor(this::reiniciarDobleFactor);
         recargar();
     }
 
@@ -198,6 +200,22 @@ public final class UsuariosController {
         }
         ejecutar(() -> dao.reactivar(elegido.getId(), sesion.getId()),
                 "\"" + elegido.getUsername() + "\" fue reactivado.");
+    }
+
+    // Paso 6: para quien perdió el teléfono. La persona tendrá que activarlo de nuevo al entrar.
+    private void reiniciarDobleFactor() {
+        Usuario elegido = elegidoParaModificar();
+        if (elegido == null) {
+            return;
+        }
+        if (!Mensajes.confirmar("¿Reiniciar el doble factor de \"" + elegido.getUsername() + "\"?\n"
+                + "Su app de autenticación y sus códigos de recuperación dejarán de servir. "
+                + "Al iniciar sesión tendrá que activarlo de nuevo.\n\n"
+                + "Hazlo solo si comprobaste en persona que es quien lo pide.")) {
+            return;
+        }
+        ejecutar(() -> new DobleFactorDAO().reiniciar(elegido.getId(), sesion.getId()),
+                "Doble factor de \"" + elegido.getUsername() + "\" reiniciado.");
     }
 
     private void restablecerContrasena() {

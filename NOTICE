@@ -29,3 +29,7 @@ BCrypt (at.favre.lib:bcrypt)
 Bytes (at.favre.lib:bytes), dependencia de BCrypt
   Licencia: Apache License, Version 2.0
   https://github.com/patrickfav/bytes-java
+
+ZXing core (com.google.zxing:core), para el código QR del doble factor
+  Licencia: Apache License, Version 2.0
+  https://github.com/zxing/zxing

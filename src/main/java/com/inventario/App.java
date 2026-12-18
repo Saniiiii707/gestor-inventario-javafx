@@ -1,5 +1,6 @@
 package com.inventario;
 
+import com.inventario.controlador.ActivarDobleFactorController;
 import com.inventario.controlador.Auditar;
 import com.inventario.controlador.AuditoriaController;
 import com.inventario.controlador.CambiarContrasenaController;
@@ -10,19 +11,25 @@ import com.inventario.controlador.MovimientosController;
 import com.inventario.controlador.ParametrosController;
 import com.inventario.controlador.ProductosController;
 import com.inventario.controlador.ProveedoresController;
+import com.inventario.controlador.SegundoFactorController;
 import com.inventario.controlador.UsuariosController;
 import com.inventario.dao.ArchivoRegistros;
 import com.inventario.dao.ConfiguracionDAO;
 import com.inventario.dao.CopiasSeguridad;
 import com.inventario.dao.Database;
+import com.inventario.dao.DobleFactorDAO;
 import com.inventario.dao.MigracionCanceladaException;
 import com.inventario.dao.PrecioRedondeado;
 import com.inventario.dao.UsuarioDAO;
 import com.inventario.modelo.AccionAuditada;
 import com.inventario.modelo.Usuario;
+import com.inventario.util.CodigosRecuperacion;
+import com.inventario.vista.ActivarDobleFactorView;
 import com.inventario.vista.AuditoriaView;
 import com.inventario.vista.CambiarContrasenaView;
 import com.inventario.vista.CategoriasView;
+import com.inventario.vista.CodigoView;
+import com.inventario.vista.CodigosRecuperacionView;
 import com.inventario.vista.ConfiguracionInicialView;
 import com.inventario.vista.LoginView;
 import com.inventario.vista.Mensajes;
@@ -43,6 +50,7 @@ import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javafx.application.Application;
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -50,6 +58,7 @@ import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.layout.BorderPane;
@@ -57,6 +66,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.stage.FileChooser;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.util.Duration;
 
@@ -245,7 +255,7 @@ public class App extends Application {
         ConfiguracionInicialView vista = new ConfiguracionInicialView();
         new ConfiguracionInicialController(vista, admin -> {
             empezarSesion(admin);
-            mostrarVentanaPrincipal(admin);
+            continuarSesion(admin);   // como es ADMIN, primero activa el doble factor
         });
         stage.setScene(new Scene(vista, 380, 520));
     }
@@ -260,7 +270,7 @@ public class App extends Application {
         if (aviso != null) {
             vista.setAviso(aviso);
         }
-        new LoginController(vista, this::alIniciarSesion);
+        new LoginController(vista, this::alIniciarSesion, this::mostrarCodigo);
         stage.setScene(new Scene(vista, 340, 260));
         stage.setTitle("Gestor de inventario");
         stage.sizeToScene();
@@ -304,20 +314,104 @@ public class App extends Application {
         };
     }
 
-    // Si un administrador eligió su contraseña, primero tiene que cambiarla
     private void alIniciarSesion(Usuario usuario) {
         empezarSesion(usuario);
+        continuarSesion(usuario);
+    }
+
+    // Lo que falta antes de la ventana principal, en orden: cambiar la contraseña que eligió un
+    // administrador y, si es ADMIN sin doble factor, activarlo (paso 6, obligatorio)
+    private void continuarSesion(Usuario usuario) {
         if (new UsuarioDAO().debeCambiarContrasena(usuario.getId())) {
             mostrarCambioContrasena(usuario, true);
-        } else {
-            mostrarVentanaPrincipal(usuario);
+            return;
         }
+        DobleFactorDAO dobleFactor = new DobleFactorDAO();
+        if (usuario.debeUsarDobleFactor()) {
+            if (!dobleFactor.estaActivado(usuario.getId())) {
+                mostrarActivacionDobleFactor(usuario, true);
+                return;
+            }
+            int restantes = dobleFactor.codigosSinUsar(usuario.getId());
+            if (restantes <= 2) {
+                Mensajes.mostrar(Alert.AlertType.WARNING, "Te quedan " + restantes + " códigos de recuperación. "
+                        + "Usa \"Doble factor\" en la barra superior para configurarlo de nuevo y obtener códigos nuevos.");
+            }
+        }
+        mostrarVentanaPrincipal(usuario);
+    }
+
+    // Segundo paso del inicio de sesión (paso 6). Si en 2 minutos no se escribe el código, se
+    // vuelve al login (aprobado con el auditor): todavía no hay sesión, así que el vigilante de
+    // inactividad no corre.
+    private void mostrarCodigo(Usuario usuario) {
+        CodigoView vista = new CodigoView(usuario.getUsername());
+        Scene escena = new Scene(vista, 380, 320);
+        PauseTransition limite = new PauseTransition(Duration.minutes(2));
+        new SegundoFactorController(vista, usuario, resultado -> {
+            limite.stop();
+            if (resultado.conRecuperacion()) {
+                Mensajes.mostrar(Alert.AlertType.INFORMATION, "Entraste con un código de recuperación; ese código "
+                        + "ya no sirve. Te quedan " + resultado.restantes() + ".\n\n"
+                        + "Si perdiste el teléfono, usa \"Doble factor\" en la barra superior para configurarlo "
+                        + "en otro teléfono. Eso también te da códigos nuevos.");
+            }
+            alIniciarSesion(resultado.usuario());
+        }, () -> {
+            limite.stop();
+            mostrarLogin();
+        });
+        limite.setOnFinished(e -> {
+            if (stage.getScene() == escena) {
+                mostrarLogin("Pasaron 2 minutos sin escribir el código. Vuelve a iniciar sesión.");
+            }
+        });
+        stage.setScene(escena);
+        stage.sizeToScene();
+        stage.centerOnScreen();
+        limite.play();
+    }
+
+    // Activar el doble factor (obligatorio para un ADMIN que no lo tiene) o configurarlo de nuevo
+    // desde la barra (voluntario: por ejemplo, con un teléfono nuevo)
+    private void mostrarActivacionDobleFactor(Usuario usuario, boolean obligatorio) {
+        Scene anterior = stage.getScene();
+        Runnable despues = soloEnEstaSesion(obligatorio ? () -> continuarSesion(usuario) : () -> volverA(anterior));
+        Runnable alCancelar = soloEnEstaSesion(obligatorio
+                ? () -> cerrarSesion(AccionAuditada.SESION_CERRADA, null)
+                : () -> volverA(anterior));
+
+        ActivarDobleFactorView vista = new ActivarDobleFactorView();
+        new ActivarDobleFactorController(vista, usuario, obligatorio,
+                codigos -> mostrarCodigosRecuperacion(codigos, despues), alCancelar);
+        // Con el QR la pantalla es alta. La ventana nace con el alto que entra en la pantalla (en
+        // una de 1366x768 no entran 760 px: el gestor de ventanas la achicaba al abrirse un aviso,
+        // prueba manual 2026-12-18) y lo que no entra se desplaza.
+        ScrollPane desplazable = new ScrollPane(vista);
+        desplazable.setFitToWidth(true);
+        double altoDisponible = Screen.getPrimary().getVisualBounds().getHeight() - MARGEN_BARRA_TITULO;
+        stage.setScene(new Scene(desplazable, 580, Math.min(ALTO_ACTIVACION, altoDisponible)));
+        stage.sizeToScene();
+        stage.centerOnScreen();
+    }
+
+    // Los códigos de recuperación, una sola vez
+    private static final double ALTO_ACTIVACION = 800;
+    private static final double MARGEN_BARRA_TITULO = 40;   // la barra de título de la ventana
+
+    private void mostrarCodigosRecuperacion(List<String> codigos, Runnable despues) {
+        CodigosRecuperacionView vista = new CodigosRecuperacionView(
+                codigos.stream().map(CodigosRecuperacion::conGuiones).toList());
+        vista.setOnContinuar(despues);
+        stage.setScene(new Scene(vista, 500, 560));
+        stage.sizeToScene();
+        stage.centerOnScreen();
     }
 
     private void mostrarCambioContrasena(Usuario usuario, boolean obligatorio) {
         Scene anterior = stage.getScene();   // en modo voluntario, se vuelve exactamente a donde estaba
         Runnable alTerminar = soloEnEstaSesion(
-                obligatorio ? () -> mostrarVentanaPrincipal(usuario) : () -> volverA(anterior));
+                obligatorio ? () -> continuarSesion(usuario) : () -> volverA(anterior));
         Runnable alCancelar = soloEnEstaSesion(obligatorio
                 ? () -> cerrarSesion(AccionAuditada.SESION_CERRADA, null)
                 : () -> volverA(anterior));
@@ -427,6 +521,11 @@ public class App extends Application {
             Button btnCopia = new Button("Copia de seguridad");
             btnCopia.setOnAction(e -> guardarCopiaDeSeguridad(usuario));
             barra.getChildren().add(btnCopia);
+        }
+        if (usuario.debeUsarDobleFactor()) {
+            Button btnDobleFactor = new Button("Doble factor");
+            btnDobleFactor.setOnAction(e -> mostrarActivacionDobleFactor(usuario, false));
+            barra.getChildren().add(btnDobleFactor);
         }
         barra.getChildren().addAll(btnCambiar, btnCerrar);
         barra.setAlignment(Pos.CENTER_LEFT);

@@ -110,6 +110,20 @@
         <Bug pattern="EI_EXPOSE_REP2"/>
     </Match>
 
+    <!-- UsuarioDAO.Autenticacion y SegundoFactor (paso 6) llevan el Usuario que inició sesión
+         del DAO al controlador de login. Ese objeto es justamente el que se comparte con toda la
+         sesión (como en los controladores); copiarlo no protegería nada. -->
+    <Match>
+        <Or>
+            <Class name="com.inventario.dao.UsuarioDAO$Autenticacion"/>
+            <Class name="com.inventario.dao.UsuarioDAO$SegundoFactor"/>
+        </Or>
+        <Or>
+            <Bug pattern="EI_EXPOSE_REP"/>
+            <Bug pattern="EI_EXPOSE_REP2"/>
+        </Or>
+    </Match>
+
     <!-- ArchivoRegistros (paso 5): el SQL de cada tabla está escrito en el propio código, en la
          lista fija TABLAS (un record por tabla); FindSecBugs no ve que un campo de record es
          constante. Los datos (fecha de corte, id máximo) van siempre como parámetros "?". -->

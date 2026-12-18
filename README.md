@@ -14,6 +14,7 @@ Aplicación de escritorio para controlar el inventario de pequeñas y medianas e
 - **SQLite** con sqlite-jdbc
 - **Maven**
 - **BCrypt** (at.favre.lib) para las contraseñas
+- **ZXing core 3.5.4** (com.google.zxing) para el código QR del doble factor
 
 ## Funcionalidades
 
@@ -26,6 +27,7 @@ Aplicación de escritorio para controlar el inventario de pequeñas y medianas e
 - **Exportación a CSV (solo ADMIN):** las tablas de productos y movimientos se exportan con sus filtros, listas para abrir en Excel.
 - **Usuarios y roles:** inicio de sesión, roles ADMIN y VENDEDOR, gestión de usuarios (crear, cambiar rol, fecha de vencimiento, desactivar y restablecer contraseña), cambio de la propia contraseña y cierre de sesión.
 - **Parámetros de seguridad (ADMIN):** política de contraseñas, minutos de inactividad antes de cerrar la sesión y cada cuánto se archivan los registros.
+- **Doble factor para administradores:** además de la contraseña, un código de 6 dígitos de una app de autenticación (Google Authenticator, Aegis, Microsoft Authenticator...) y 10 códigos de recuperación de un solo uso.
 - **Auditoría (ADMIN):** quién cambió qué y cuándo (usuarios, contraseñas, parámetros, catálogo, precios, copias, exportaciones y sesiones), con el valor anterior y el nuevo, y los intentos de inicio de sesión. Se filtra por fecha, usuario y acción.
 
 ## Decisiones de diseño
@@ -69,11 +71,16 @@ WHERE stock_resultante - stock_anterior <>
 - **Política configurable:** en la pestaña Parámetros el ADMIN puede subir el mínimo (de 8 a 64) y exigir mayúsculas, minúsculas, números o símbolos. Vale para las contraseñas que se elijan desde ese momento.
 - **Vencimiento de cuentas:** el ADMIN puede poner una fecha de vencimiento a cualquier cuenta. Al pasar esa fecha la cuenta se desactiva hasta que un ADMIN la renueve. Siempre queda al menos un ADMIN activo y sin vencimiento.
 - **Cierre por inactividad:** sin usar el teclado ni el ratón durante el tiempo configurado (15 minutos por defecto), la sesión se cierra, se cierran los diálogos abiertos y se vuelve al inicio de sesión.
-- **Bloqueo temporal:** 5 intentos fallidos bloquean la cuenta 5 minutos.
+- **Bloqueo temporal:** 5 intentos fallidos bloquean la cuenta 5 minutos. Cuentan las contraseñas y los códigos equivocados; la contraseña correcta no reinicia el contador hasta que se completa el segundo paso.
+- **Doble factor (TOTP) obligatorio para ADMIN:** RFC 6238 (HMAC-SHA1, 6 dígitos, 30 segundos, ±1 intervalo) implementado con `javax.crypto` y probado con los vectores oficiales de los RFC 4226 y 6238. Un código no se acepta dos veces. La clave se muestra una sola vez (como código QR, generado con ZXing y dibujado en memoria, y como texto) y solo se guarda después de comprobar un código generado con ella.
+  - **Códigos de recuperación:** 10 de un solo uso, de 20 caracteres (4 de prefijo y 16 secretos: 80 bits, NIST SP 800-63B-4 pide al menos 64), guardados con BCrypt. El prefijo identifica la fila, así se comprueba un solo hash (~0,3 s) y no diez (~3,3 s).
+  - **Clave TOTP sin cifrar en la base, a propósito:** NIST SP 800-63B-4 §3.1.5.2 pide proteger la clave con control de acceso (la base tiene permisos `600`), y RFC 6238 §5.1 solo recomienda cifrarla con hardware resistente a manipulación, que una app de escritorio no tiene. Cifrarla con una clave guardada en la misma PC no agregaría protección. Por eso las copias de seguridad contienen las claves: hay que guardarlas en un lugar seguro.
+  - **HMAC-SHA1:** es el algoritmo por defecto del RFC 6238 y el único que aceptan todas las apps. NIST SP 800-131A Rev. 2 lo permite; el borrador de la Rev. 3 lo marca como obsoleto hasta 2030.
 - **Registro de accesos:** cada intento de inicio de sesión queda auditado, nunca con la contraseña. Si no se puede registrar, no se entra.
 - **Control de acceso por rol:** los permisos se definen en un solo lugar (`Usuario`) y se comprueban en los controladores, no solo ocultando botones. Las pantallas sin permiso ni siquiera se crean.
 - **Cambio obligatorio:** cuando un administrador crea o restablece una contraseña, el usuario debe cambiarla en su siguiente inicio de sesión.
 - **Cambio de la propia contraseña:** exige la contraseña actual.
+- **Nada secreto en la auditoría:** solo queda que el doble factor se activó, se reinició o que se usó un código de recuperación (y cuántos quedan), nunca la clave ni los códigos.
 - **Borrado seguro:** SQLite sobrescribe con ceros lo que se borra o reemplaza en la base (por ejemplo, hashes de contraseñas anteriores). Las copias de seguridad, en cambio, conservan los datos tal como estaban al copiarse, incluidos los hashes anteriores y lo que después se borró. Guárdalas en un medio cifrado o bajo llave.
 - **El hash no sale de la capa de datos:** el modelo `Usuario` no lo contiene.
 - **Base en una carpeta privada:** la base se guarda en la carpeta de datos del usuario. En Linux esa carpeta queda con permisos `700` y la base con `600`, así que otras cuentas de la misma PC no pueden abrirla.
@@ -97,7 +104,7 @@ mvn clean javafx:run
 
 En la primera ejecución, la aplicación pide crear la cuenta de administrador.
 
-Para usar la aplicación (cuentas, roles, vencimientos, parámetros de seguridad y auditoría), ver la
+Para usar la aplicación (cuentas, roles, vencimientos, doble factor, parámetros de seguridad y auditoría), ver la
 [guía de usuario](docs/guia-de-usuario.md).
 
 ### Dónde se guardan los datos
@@ -130,6 +137,7 @@ Si existe un `inventario.db` en la carpeta desde donde se ejecuta la app (de ver
 - [x] Bloqueo temporal tras intentos fallidos
 - [x] Gestión de usuarios
 - [x] Auditoría de acciones de administrador
+- [x] Doble factor (TOTP) para administradores
 - [x] Búsqueda y filtros
 - [x] Exportación a CSV (compatible con Excel)
 - [ ] Reportes en PDF

@@ -6,5 +6,6 @@ public enum ResultadoAcceso{
     BLOQUEO_ACTIVADO,
     CUENTA_BLOQUEADA,
     CUENTA_INACTIVA,
-    USUARIO_INEXISTENTE
+    USUARIO_INEXISTENTE,
+    CODIGO_INCORRECTO   // paso 6: contraseña correcta, código del doble factor equivocado
 }

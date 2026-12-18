@@ -168,7 +168,8 @@ public final class AuditoriaView extends VBox {
 
     // CONTRASENA_INCORRECTA -> "Contraseña incorrecta"
     public static String textoResultado(String nombre) {
-        String texto = nombre.toLowerCase(java.util.Locale.ROOT).replace('_', ' ').replace("contrasena", "contraseña");
+        String texto = nombre.toLowerCase(java.util.Locale.ROOT).replace('_', ' ').replace("contrasena", "contraseña")
+                .replace("codigo", "código");
         return Character.toUpperCase(texto.charAt(0)) + texto.substring(1);
     }
 

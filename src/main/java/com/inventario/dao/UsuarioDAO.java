@@ -13,6 +13,7 @@ import java.util.Optional;
 import com.inventario.modelo.ResultadoAcceso;
 import java.sql.Statement;
 import java.sql.Types;
+import java.time.Instant;
 import java.time.LocalDate;
 import com.inventario.modelo.AccionAuditada;
 import com.inventario.modelo.Parametros;
@@ -40,7 +41,17 @@ public class UsuarioDAO {
     private record Cuenta(String username, String hash) { }
 
     private record Credenciales(int id, String username, String hash, Rol rol,
-                            boolean activo, boolean bloqueado) { }
+                            boolean activo, boolean bloqueado, boolean dobleFactor) { }
+
+    // Resultado del primer paso (contraseña). faltaCodigo: la cuenta tiene doble factor y
+    // todavía no entró: hay que pedir el código (verificarSegundoFactor) antes de abrir la sesión.
+    public record Autenticacion(Usuario usuario, boolean faltaCodigo) { }
+
+    // Resultado del segundo paso. conRecuperacion: entró con un código de recuperación;
+    // restantes: cuántos le quedan sin usar.
+    public record SegundoFactor(Usuario usuario, boolean conRecuperacion, int restantes) { }
+
+    private final DobleFactorDAO dobleFactor = new DobleFactorDAO();
 
     public boolean necesitaConfiguracionInicial() {
         String sql = "SELECT COUNT(*) FROM usuarios WHERE password_hash <> ?";
@@ -89,19 +100,22 @@ public class UsuarioDAO {
 
     // Lista para la pestaña Usuarios. No lee el hash: no hace falta para mostrar.
     public List<Usuario> listar() {
-        String sql = "SELECT id, username, rol, activo, vence_el FROM usuarios ORDER BY username";
+        String sql = "SELECT id, username, rol, activo, vence_el, totp_clave IS NOT NULL AS doble_factor "
+                + "FROM usuarios ORDER BY username";
         List<Usuario> usuarios = new ArrayList<>();
         try (Connection conn = Database.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
 
             while (rs.next()) {
-                usuarios.add(new Usuario(
+                Usuario u = new Usuario(
                         rs.getInt("id"),
                         rs.getString("username"),
                         Rol.valueOf(rs.getString("rol")),
                         rs.getInt("activo") == 1,
-                        fecha(rs.getString("vence_el"))));
+                        fecha(rs.getString("vence_el")));
+                u.setDobleFactor(rs.getInt("doble_factor") == 1);
+                usuarios.add(u);
             }
         } catch (SQLException e) {
             throw new RuntimeException("Error al listar los usuarios", e);
@@ -162,7 +176,7 @@ public class UsuarioDAO {
         });
     }
 
-    public Optional<Usuario> autenticar(String username, String contrasena) {
+    public Optional<Autenticacion> autenticar(String username, String contrasena) {
         if (username == null || contrasena == null) {
             return Optional.empty();
         }
@@ -195,9 +209,67 @@ public class UsuarioDAO {
                     seBloqueo ? ResultadoAcceso.BLOQUEO_ACTIVADO : ResultadoAcceso.CONTRASENA_INCORRECTA);
             return Optional.empty();
         }
+        Usuario usuario = new Usuario(c.id(), c.username(), c.rol(), true);
+        usuario.setDobleFactor(c.dobleFactor());
+        if (c.dobleFactor()) {
+            // Paso 6: con la contraseña correcta todavía NO se reinician los intentos ni se
+            // registra CORRECTO. Si se reiniciaran aquí, quien sabe la contraseña tendría intentos
+            // ilimitados contra el código (NIST SP 800-63B-4 §3.2.2: el límite de intentos vale
+            // para cada autenticador). Eso se hace al completar el segundo paso.
+            return Optional.of(new Autenticacion(usuario, true));
+        }
         reiniciarIntentos(c.id());
         registro.registrar(buscado, c.id(), ResultadoAcceso.CORRECTO);
-        return Optional.of(new Usuario(c.id(), c.username(), c.rol(), true));
+        return Optional.of(new Autenticacion(usuario, false));
+    }
+
+    // Segundo paso del inicio de sesión: el código de la app de autenticación o uno de
+    // recuperación. Se vuelve a comprobar la cuenta (pudo bloquearse o desactivarse entre los dos
+    // pasos). Un código equivocado cuenta para el mismo bloqueo de 5 intentos (plan del paso 6).
+    // Un código correcto pero ya usado lanza CodigoYaUsadoException (también cuenta).
+    public Optional<SegundoFactor> verificarSegundoFactor(int id, String codigo) {
+        return verificarSegundoFactor(id, codigo, Instant.now());
+    }
+
+    Optional<SegundoFactor> verificarSegundoFactor(int id, String codigo, Instant ahora) {
+        Optional<Credenciales> encontrado = buscarCredenciales(id);
+        if (encontrado.isEmpty()) {
+            return Optional.empty();
+        }
+        Credenciales c = encontrado.get();
+        if (c.bloqueado()) {
+            registro.registrar(c.username(), c.id(), ResultadoAcceso.CUENTA_BLOQUEADA);
+            return Optional.empty();
+        }
+        if (!c.activo()) {
+            registro.registrar(c.username(), c.id(), ResultadoAcceso.CUENTA_INACTIVA);
+            return Optional.empty();
+        }
+        DobleFactorDAO.Verificacion v = dobleFactor.verificar(c.id(), codigo, ahora);
+        if (!v.correcta()) {
+            // Un código repetido también es un intento fallido (cuenta para el bloqueo)
+            boolean seBloqueo = registrarFallo(c.id());
+            registro.registrar(c.username(), c.id(),
+                    seBloqueo ? ResultadoAcceso.BLOQUEO_ACTIVADO : ResultadoAcceso.CODIGO_INCORRECTO);
+            // Solo se explica el código repetido; si con este intento se bloqueó la cuenta, el
+            // mensaje es el genérico, como en cualquier otro bloqueo
+            if (v.tipo() == DobleFactorDAO.Tipo.YA_USADO && !seBloqueo) {
+                throw new CodigoYaUsadoException();
+            }
+            return Optional.empty();
+        }
+        reiniciarIntentos(c.id());
+        registro.registrar(c.username(), c.id(), ResultadoAcceso.CORRECTO);
+        Usuario usuario = new Usuario(c.id(), c.username(), c.rol(), true);
+        usuario.setDobleFactor(true);
+        return Optional.of(new SegundoFactor(usuario,
+                v.tipo() == DobleFactorDAO.Tipo.RECUPERACION, v.restantes()));
+    }
+
+    // Para volver a configurar el doble factor desde la sesión: pide la contraseña, como
+    // "Cambiar mi contraseña" (quien encuentre la sesión abierta no puede cambiarlo sin ella)
+    public boolean contrasenaCorrecta(int id, String contrasena) {
+        return Contrasenas.verificar(contrasena, leerCuenta(id).hash());
     }
 
     // Desactiva las cuentas con fecha de vencimiento anterior a hoy y lo audita (actor: Sistema).
@@ -223,30 +295,49 @@ public class UsuarioDAO {
         });
     }
 
-    private Optional<Credenciales> buscarCredenciales(String username) {
-        String sql = """
+    private static final String CREDENCIALES = """
             SELECT id, username, password_hash, rol, activo,
-                   COALESCE(bloqueado_hasta > datetime('now', 'localtime'), 0) AS bloqueado
-            FROM usuarios WHERE username = ?
+                   COALESCE(bloqueado_hasta > datetime('now', 'localtime'), 0) AS bloqueado,
+                   totp_clave IS NOT NULL AS doble_factor
+            FROM usuarios
             """;
-        try (Connection conn = Database.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
 
+    private static final String CREDENCIALES_POR_USUARIO = CREDENCIALES + " WHERE username = ?";
+    private static final String CREDENCIALES_POR_ID = CREDENCIALES + " WHERE id = ?";
+
+    private Optional<Credenciales> buscarCredenciales(String username) {
+        try (Connection conn = Database.getConnection();
+             PreparedStatement ps = conn.prepareStatement(CREDENCIALES_POR_USUARIO)) {
             ps.setString(1, username);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return Optional.empty();
-                }
-                return Optional.of(new Credenciales(
-                        rs.getInt("id"),
-                        rs.getString("username"),
-                        rs.getString("password_hash"),
-                        Rol.valueOf(rs.getString("rol")),
-                        rs.getInt("activo") == 1,
-                        rs.getInt("bloqueado") == 1));
-            }
+            return leerCredenciales(ps);
         } catch (SQLException e) {
             throw new RuntimeException("Error al buscar el usuario", e);
+        }
+    }
+
+    private Optional<Credenciales> buscarCredenciales(int id) {
+        try (Connection conn = Database.getConnection();
+             PreparedStatement ps = conn.prepareStatement(CREDENCIALES_POR_ID)) {
+            ps.setInt(1, id);
+            return leerCredenciales(ps);
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al buscar el usuario", e);
+        }
+    }
+
+    private static Optional<Credenciales> leerCredenciales(PreparedStatement ps) throws SQLException {
+        try (ResultSet rs = ps.executeQuery()) {
+            if (!rs.next()) {
+                return Optional.empty();
+            }
+            return Optional.of(new Credenciales(
+                    rs.getInt("id"),
+                    rs.getString("username"),
+                    rs.getString("password_hash"),
+                    Rol.valueOf(rs.getString("rol")),
+                    rs.getInt("activo") == 1,
+                    rs.getInt("bloqueado") == 1,
+                    rs.getInt("doble_factor") == 1));
         }
     }
 
@@ -329,6 +420,12 @@ public class UsuarioDAO {
                 }
             }
             Cambios cambios = new Cambios().campo("rol", antes.rol().name(), nuevoRol.name());
+            // Paso 6 (decidido con el auditor): quien deja de ser ADMIN pierde su clave y sus
+            // códigos; no se usarían y no conviene guardar secretos de más. Si vuelve a ser
+            // ADMIN, lo activa de nuevo al entrar.
+            if (nuevoRol != Rol.ADMIN && DobleFactorDAO.borrar(conn, id)) {
+                cambios.campo("doble factor", "activado", "borrado");
+            }
             if (cambios.hayCambios()) {
                 AuditoriaDAO.registrar(conn, actorId, AccionAuditada.ROL_CAMBIADO,
                         AuditoriaDAO.ENTIDAD_USUARIO, id, cambios);

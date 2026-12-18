@@ -369,6 +369,14 @@ class AuditoriaDAOTest extends BaseTemporal {
         assertEquals(RegistroAccesoDAO.USUARIO_DESCONOCIDO, inexistentes.get(0).usuarioIntentado());
     }
 
+    // Los resultados de acceso se muestran con tildes
+    @Test
+    void textoDeLosResultados() {
+        assertEquals("Contraseña incorrecta", AuditoriaView.textoResultado("CONTRASENA_INCORRECTA"));
+        assertEquals("Código incorrecto", AuditoriaView.textoResultado("CODIGO_INCORRECTO"));
+        assertEquals("Bloqueo activado", AuditoriaView.textoResultado("BLOQUEO_ACTIVADO"));
+    }
+
     @Test
     void elFiltroValidaSusDatos() {
         assertThrows(IllegalArgumentException.class,

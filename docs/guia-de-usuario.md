@@ -1,8 +1,8 @@
 # Guía de usuario
 
 Esta guía es para el dueño o el encargado del negocio que administra el Gestor de inventario.
-Explica qué hace cada opción y por qué. Por ahora cubre las pestañas **Usuarios**,
-**Parámetros** y **Auditoría**; se irá completando con el resto de la aplicación.
+Explica qué hace cada opción y por qué. Por ahora cubre el **doble factor** y las pestañas
+**Usuarios**, **Parámetros** y **Auditoría**; se irá completando con el resto de la aplicación.
 
 ## Quién puede hacer qué
 
@@ -26,6 +26,89 @@ el nombre de quien lo hizo.
   ese tiempo se puede volver a intentar. Ten en cuenta que cualquiera frente a la PC podría
   bloquear una cuenta a propósito equivocándose 5 veces; el bloqueo es temporal.
 - Al terminar de trabajar, pulsa **Cerrar sesión**, sobre todo si otra persona va a usar la PC.
+
+## Doble factor (administradores)
+
+Las cuentas de administrador necesitan, además de la contraseña, un **código de 6 dígitos**
+que muestra una app en tu teléfono y que cambia cada 30 segundos. Así, aunque alguien vea o
+adivine tu contraseña, no puede entrar sin tu teléfono. Los vendedores no lo usan.
+
+### Qué app instalar
+
+Cualquier app de autenticación gratuita sirve, por ejemplo **Google Authenticator**,
+**Microsoft Authenticator** o **Aegis** (Android). No hace falta internet para usarla.
+
+### Activarlo
+
+La primera vez que un administrador entra sin doble factor, la aplicación pide activarlo y no
+deja seguir hasta hacerlo (también puedes cerrar sesión y hacerlo más tarde).
+
+1. En la app del teléfono, toca **+** y elige **Escanear un código QR**. Apunta la cámara al
+   código QR de la pantalla. La app agrega la cuenta sola, con el nombre "Gestor de
+   inventario" y tu usuario.
+2. **Si no puedes escanearlo** (por ejemplo, la cámara no enfoca): en la app elige
+   **Introducir una clave de configuración** y escribe la clave que aparece debajo del QR (los
+   espacios no importan). La clave tiene **solo letras de la A a la Z y números del 2 al 7**:
+   no hay 0 ni 1, así que lo que parece un 0 es la letra O y lo que parece un 1 es la letra I.
+   El tipo es **basada en el tiempo**.
+3. La app empieza a mostrar un código de 6 dígitos. Escríbelo en la pantalla de la
+   aplicación y pulsa **Activar**.
+4. Aparecen tus **10 códigos de recuperación** (más abajo se explica para qué son). Anótalos
+   en papel, marca "Ya los anoté en un lugar seguro" y pulsa **Continuar**.
+
+**El código QR, la clave y los códigos de recuperación se muestran una sola vez.** No los
+guardes en la PC ni les saques una foto: quien los tenga podría usarlos.
+
+Si la aplicación dice que el código no coincide, revisa (si la escribiste a mano) que la clave
+esté bien y que la
+**hora del teléfono y la de la PC sean correctas** (con la hora automática activada en los
+dos). Una diferencia de más de un minuto hace que los códigos no coincidan.
+
+### Entrar con el doble factor
+
+1. Escribe tu usuario y tu contraseña, como siempre.
+2. Escribe el código de 6 dígitos que muestra la app en ese momento y pulsa **Entrar**.
+
+- Cada código sirve **una sola vez**. Si acabas de usar uno (por ejemplo, al activarlo), la
+  aplicación dice "Ese código ya se usó. Espera el siguiente en tu teléfono": espera a que la
+  app muestre otro (cambia cada 30 segundos). Ese intento también cuenta para el bloqueo.
+- Si pasan **2 minutos** sin escribir el código, la aplicación vuelve al inicio de sesión.
+- Los códigos equivocados cuentan para el mismo bloqueo de **5 intentos** que la contraseña.
+
+### Códigos de recuperación
+
+Son 10 códigos como `K7P2-9XQM-4TRW-HC3D-8VNB`. Sirven para entrar **si no tienes el
+teléfono**: en lugar del código de 6 dígitos, escribe uno de ellos (con o sin guiones, en
+mayúsculas o minúsculas).
+
+- Cada uno sirve **una sola vez**. La aplicación te dice cuántos te quedan.
+- Cuando te queden 2 o menos, la aplicación te avisa al entrar: configura de nuevo el doble
+  factor para obtener 10 nuevos.
+- Guárdalos en papel, bajo llave, en un lugar distinto de la PC y del teléfono.
+
+### Si pierdes o cambias el teléfono
+
+- **Si hay otro administrador:** pídele que use **Reiniciar doble factor** en la pestaña
+  Usuarios. La próxima vez que entres, la aplicación te pedirá activarlo con el teléfono nuevo.
+  Quien lo reinicia debe comprobar **en persona** que eres tú quien lo pide.
+- **Si eres el único administrador:** entra con uno de tus **códigos de recuperación** y
+  pulsa **Doble factor** en la barra superior. Escribe tu contraseña y activa el teléfono
+  nuevo. Los códigos de recuperación anteriores dejan de servir y recibes 10 nuevos.
+- **Si eres el único administrador y además perdiste los códigos de recuperación:** desde la
+  aplicación no se puede recuperar el acceso (restaurar una copia de seguridad no sirve: la
+  copia también tiene el doble factor activado). Hace falta ayuda técnica para borrar la clave
+  de tu cuenta directamente en la base de datos. Por eso conviene tener **dos
+  administradores**, o guardar muy bien los códigos.
+
+También usa **Doble factor** en la barra para pasar el doble factor a un teléfono nuevo
+mientras todavía tienes el viejo.
+
+### Las copias de seguridad contienen las claves
+
+La **copia de seguridad** que guardas con el botón de la barra contiene, entre otras cosas, las
+claves del doble factor de los administradores. Quien tenga esa copia y sepa usarla podría
+generar sus códigos. **Guarda las copias en un lugar seguro** (un pendrive bajo llave o un
+disco cifrado), igual que los códigos de recuperación.
 
 ## Usuarios (solo administrador)
 
@@ -73,6 +156,12 @@ Elige la cuenta en la tabla y usa el botón correspondiente:
 - **Desactivar:** la persona ya no puede entrar, pero sus movimientos se conservan. Úsalo
   cuando alguien deja de trabajar en el negocio, en lugar de borrar la cuenta.
 - **Reactivar:** vuelve a habilitar una cuenta desactivada.
+- **Reiniciar doble factor:** para un administrador que perdió o cambió el teléfono (ver
+  "Si pierdes o cambias el teléfono"). Queda registrado en la auditoría.
+
+La columna **Doble factor** muestra "Activado", "Pendiente" (un administrador que todavía no
+lo activó) o "No aplica" (vendedores). Si pasas a un administrador a vendedor, su doble
+factor se borra; si vuelve a ser administrador, lo activa de nuevo al entrar.
 
 No puedes modificar tu propia cuenta desde esta pestaña: pídeselo a otro administrador. Tu
 contraseña la cambias con **Cambiar mi contraseña**, en la barra superior.
@@ -143,13 +232,15 @@ para aclarar dudas ("¿quién cambió este precio?") y para detectar usos indebi
 Arriba se elige qué ver:
 
 - **Auditoría:** cambios en cuentas (altas, roles, vencimientos, desactivaciones,
-  contraseñas restablecidas o cambiadas), en los parámetros, en categorías, proveedores y
+  contraseñas restablecidas o cambiadas, doble factor activado o reiniciado, códigos de
+  recuperación usados), en los parámetros, en categorías, proveedores y
   productos (incluido cada cambio de precio, que aparece aparte), las copias de seguridad
   manuales, las exportaciones a CSV y los cierres de sesión (a mano o por inactividad).
   Cuando lo hace la propia aplicación (por ejemplo, desactivar una cuenta vencida o archivar
   registros) aparece como **Sistema**.
 - **Accesos:** cada intento de inicio de sesión, con su resultado (correcto, contraseña
-  incorrecta, bloqueo activado, cuenta bloqueada, cuenta inactiva, usuario inexistente). Varios intentos fallidos
+  incorrecta, código incorrecto, bloqueo activado, cuenta bloqueada, cuenta inactiva, usuario
+  inexistente). Varios intentos fallidos
   seguidos pueden indicar que alguien intenta adivinar una contraseña.
 
 Se puede filtrar por fechas (**Desde** y **Hasta**, ambas incluidas), por usuario y por
