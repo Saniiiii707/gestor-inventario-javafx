@@ -143,7 +143,8 @@ class ValidacionesTest {
 
     @Test
     void limiteDeSetentaYDosBytes() {
-        assertEquals(72, Validaciones.contrasenaValida("k".repeat(72), POR_DEFECTO, "ana").length());
+        String setentaYDos = "kq7mzpwx".repeat(9);
+        assertEquals(72, Validaciones.contrasenaValida(setentaYDos, POR_DEFECTO, "ana").length());
         assertTrue(mensaje("k".repeat(73), POR_DEFECTO, "ana").contains("demasiado larga"));
     }
 
@@ -188,9 +189,37 @@ class ValidacionesTest {
         assertTrue(mensaje("ana.gimenez.2026", POR_DEFECTO, usuario).contains("nombre de usuario"));
         // Sin distinguir mayúsculas ni tildes
         assertTrue(mensaje("ANA.GIMÉNEZ.2026", POR_DEFECTO, usuario).contains("nombre de usuario"));
-        // Contenerlo no está prohibido (solo ser igual)
-        assertEquals("ana.gimenez.2026 y algo",
-                Validaciones.contrasenaValida("ana.gimenez.2026 y algo", POR_DEFECTO, usuario));
+    }
+
+    // Revisión de los pasos 4-6 (palabras del contexto, NIST SP 800-63B-4): tampoco puede
+    // contener el nombre de usuario ni "inventario", ni ser un solo carácter repetido
+    @Test
+    void noPuedeContenerElNombreDeUsuario() {
+        assertTrue(mensaje("ana.gimenez.2026 y algo", POR_DEFECTO, "ana.gimenez.2026").contains("contener el nombre"));
+        assertTrue(mensaje("mi clave es CARLOS y nada mas", POR_DEFECTO, "carlos").contains("contener el nombre"));
+        assertTrue(mensaje("frase con cárlos adentro", POR_DEFECTO, "carlos").contains("contener el nombre"));
+        // Sin usuario conocido no se aplica
+        assertEquals("mi clave es carlos y nada mas",
+                Validaciones.contrasenaValida("mi clave es carlos y nada mas", POR_DEFECTO, null));
+    }
+
+    @Test
+    void noPuedeContenerLaPalabraInventario() {
+        assertTrue(mensaje("mi gestor de INVENTARIO 2026", POR_DEFECTO, "ana").contains("inventario"));
+        assertTrue(mensaje("el inventário de la tienda", POR_DEFECTO, "ana").contains("inventario"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"zzzzzzzzzzzzzzz", "ZZZZZzzzzzZZZZZ", "ééééééééééééééé", "777777777777777",
+            "..............."})
+    void noPuedeSerUnCaracterRepetido(String texto) {
+        // Sin distinguir mayúsculas ni tildes (aaaaaaaaaaaaaaa ya está en la lista de prohibidas)
+        assertTrue(mensaje(texto, POR_DEFECTO, "ana").contains("repetido"));
+    }
+
+    @Test
+    void dosCaracteresAlternadosSiSeAceptan() {
+        assertEquals("abababababababab", Validaciones.contrasenaValida("abababababababab", POR_DEFECTO, "ana"));
     }
 
     @ParameterizedTest

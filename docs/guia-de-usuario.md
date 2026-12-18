@@ -22,9 +22,32 @@ el nombre de quien lo hizo.
 - Escribe tu usuario y tu contraseña y pulsa **Entrar**.
 - Si te equivocas, la aplicación siempre dice "Usuario o contraseña incorrectos", sin aclarar
   cuál de los dos falló. Así nadie puede averiguar qué usuarios existen.
-- Después de **5 intentos fallidos seguidos**, la cuenta queda bloqueada **5 minutos**. Pasado
-  ese tiempo se puede volver a intentar. Ten en cuenta que cualquiera frente a la PC podría
-  bloquear una cuenta a propósito equivocándose 5 veces; el bloqueo es temporal.
+- Después de **5 intentos fallidos seguidos**, la cuenta queda bloqueada **5 minutos**. Si
+  siguen los errores, cada nuevo bloqueo es más largo: **15 minutos** y después **1 hora**.
+  Entrar bien vuelve todo a cero. Ten en cuenta que cualquiera frente a la PC podría bloquear
+  una cuenta a propósito equivocándose varias veces; otro administrador puede quitar ese
+  bloqueo enseguida con **Desbloquear** (pestaña Usuarios).
+- Si la aplicación dice que la cuenta puede estar bloqueada y no sabes por qué, consulta a otro
+  administrador: en la pestaña Usuarios ve si dice "Bloqueada".
+- Si se llega a **100 intentos fallidos seguidos**, la cuenta queda **bloqueada hasta que otro
+  administrador la desbloquee** (pestaña Usuarios, botón **Desbloquear**). Tantos errores
+  seguidos indican que alguien está probando contraseñas o códigos.
+- Cuentan como intentos fallidos las contraseñas y los códigos equivocados, también la
+  contraseña que se pide con la sesión abierta (en **Cambiar mi contraseña** y **Doble
+  factor**). Si con eso se bloquea la cuenta, la sesión se cierra.
+
+### Tener dos administradores
+
+Conviene que haya **dos cuentas de administrador** (por ejemplo, el dueño y una persona de
+confianza). Si una queda bloqueada, pierde el teléfono del doble factor o vence, la otra puede
+arreglarlo desde la pestaña Usuarios.
+
+**Si eres el único administrador y tu cuenta quedó bloqueada por los 100 intentos:** desde la
+aplicación no se puede desbloquear (y restaurar una copia de seguridad no conviene: perderías
+lo cargado después). Hace falta ayuda técnica: con la aplicación cerrada, abrir
+`inventario.db` con un programa como DB Browser for SQLite y poner en `0` el campo
+`fallos_seguidos` de tu cuenta en la tabla `usuarios`. Ese cambio no queda en la auditoría.
+Después, crea un segundo administrador.
 - Al terminar de trabajar, pulsa **Cerrar sesión**, sobre todo si otra persona va a usar la PC.
 
 ## Doble factor (administradores)
@@ -89,8 +112,9 @@ mayúsculas o minúsculas).
 ### Si pierdes o cambias el teléfono
 
 - **Si hay otro administrador:** pídele que use **Reiniciar doble factor** en la pestaña
-  Usuarios. La próxima vez que entres, la aplicación te pedirá activarlo con el teléfono nuevo.
-  Quien lo reinicia debe comprobar **en persona** que eres tú quien lo pide.
+  Usuarios. Te dará también una contraseña temporal: la próxima vez que entres, la aplicación
+  te pedirá cambiarla y después activar el doble factor con el teléfono nuevo. Quien lo
+  reinicia debe comprobar **en persona** que eres tú quien lo pide.
 - **Si eres el único administrador:** entra con uno de tus **códigos de recuperación** y
   pulsa **Doble factor** en la barra superior. Escribe tu contraseña y activa el teléfono
   nuevo. Los códigos de recuperación anteriores dejan de servir y recibes 10 nuevos.
@@ -151,13 +175,28 @@ condición. Si quieres hacerlo, crea antes otro administrador sin vencimiento.
 Elige la cuenta en la tabla y usa el botón correspondiente:
 
 - **Cambiar rol:** de vendedor a administrador o al revés.
-- **Restablecer contraseña:** para quien olvidó la suya. También desbloquea la cuenta. La
-  persona tendrá que cambiarla al entrar.
+- **Restablecer contraseña:** para quien olvidó la suya. También quita el bloqueo de unos
+  minutos (no el de los 100 intentos: para eso está **Desbloquear**). La persona tendrá que
+  cambiarla al entrar.
 - **Desactivar:** la persona ya no puede entrar, pero sus movimientos se conservan. Úsalo
   cuando alguien deja de trabajar en el negocio, en lugar de borrar la cuenta.
 - **Reactivar:** vuelve a habilitar una cuenta desactivada.
 - **Reiniciar doble factor:** para un administrador que perdió o cambió el teléfono (ver
-  "Si pierdes o cambias el teléfono"). Queda registrado en la auditoría.
+  "Si pierdes o cambias el teléfono"). Escribe antes una contraseña temporal en los campos de
+  contraseña, como al restablecer: la persona deberá cambiarla al entrar y recién después
+  activará el doble factor. Así, si alguien le había robado la contraseña, no puede inscribir
+  su propio teléfono. Queda registrado en la auditoría.
+- **Desbloquear:** para una cuenta bloqueada por intentos fallidos (en la columna **Estado**
+  dice "Bloqueada"): la de los 100 intentos seguidos, que solo se quita así, o una bloqueada
+  por unos minutos, para no esperar. Antes de desbloquearla, averigua qué pasó: si no fue esa
+  persona, restablece también su contraseña. Queda registrado en la auditoría. Tu propia cuenta
+  no la puedes desbloquear.
+
+**Contraseñas temporales (al restablecer o al reiniciar el doble factor):** quien la escribe la
+conoce, así que podría entrar antes que la otra persona. Por eso: comunícala en persona, y que
+la persona entre y la cambie cuanto antes. **Si tu contraseña temporal no funciona, avísale
+enseguida a otro administrador:** alguien pudo haberla usado y cambiado antes que tú. En la
+pestaña Auditoría se ve quién la restableció.
 
 La columna **Doble factor** muestra "Activado", "Pendiente" (un administrador que todavía no
 lo activó) o "No aplica" (vendedores). Si pasas a un administrador a vendedor, su doble
@@ -185,8 +224,9 @@ Estados Unidos, versión SP 800-63B-4 de 2025), que es la referencia más usada:
   contraseñas previsibles (`Contraseña1!`) o las anote en un papel. Por eso empiezan
   apagadas. Si tu empresa o un cliente te exige usarlas, puedes activarlas con las casillas.
 - **Contraseñas prohibidas:** siempre se rechazan las muy comunes (como `123456789`,
-  `contraseña123` o `qwerty`) y la que es igual al nombre de usuario. La aplicación explica
-  el motivo del rechazo.
+  `contraseña123` o `qwerty`), las que contienen el nombre de usuario o la palabra
+  "inventario", y las que repiten un solo carácter (`zzzzzzzzzzzzzzz`). La aplicación
+  explica el motivo del rechazo.
 - El largo mínimo se puede poner entre 8 y 64. No conviene bajarlo de 15.
 
 **Cuándo valen los cambios:** desde el momento en que guardas, para toda contraseña nueva

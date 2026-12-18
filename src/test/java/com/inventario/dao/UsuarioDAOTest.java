@@ -288,4 +288,207 @@ class UsuarioDAOTest extends BaseTemporal {
         dao.cambiarVencimiento(admin2.getId(), LocalDate.now().plusDays(1), 1);
         assertEquals(LocalDate.now().plusDays(1), buscar("admin2").getVenceEl());
     }
+
+    // --- Bloqueo creciente y tope de 100 fallos seguidos (NIST SP 800-63B-4 §3.2.2) ---
+
+    private static void ejecutarSql(String sql) {
+        try (java.sql.Connection conn = Database.getConnection(); java.sql.Statement st = conn.createStatement()) {
+            st.executeUpdate(sql);
+        } catch (java.sql.SQLException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static int minutosDeBloqueo() {
+        return numero("SELECT CAST(round((julianday(bloqueado_hasta) - julianday('now', 'localtime')) * 1440) "
+                + "AS INTEGER) FROM usuarios WHERE id = 1");
+    }
+
+    // Cada 5 fallos seguidos la espera crece: 5, 15 y después 60 minutos (no más: con 24 horas,
+    // alguien frente a la PC dejaba afuera al ADMIN un día entero)
+    @Test
+    void elBloqueoCreceConCadaRonda() {
+        int[] esperado = {5, 15, 60, 60, 60, 60};
+        for (int ronda = 1; ronda <= esperado.length; ronda++) {
+            // Como si ya hubiera fallado 4 veces en esta ronda (sin esperar el bloqueo anterior)
+            ejecutarSql("UPDATE usuarios SET intentos_fallidos = 4, bloqueado_hasta = NULL, "
+                    + "fallos_seguidos = " + (5 * ronda - 1) + " WHERE id = 1");
+            dao.autenticar("admin", "incorrecta");
+            assertEquals("BLOQUEO_ACTIVADO", ultimoResultado());
+            assertEquals(esperado[ronda - 1], minutosDeBloqueo(), "ronda " + ronda);
+        }
+    }
+
+    // El contador de fallos seguidos no vuelve a 0 al bloquear: solo al entrar bien
+    @Test
+    void losFallosSeguidosSoloVuelvenACeroAlEntrar() {
+        for (int i = 0; i < 5; i++) {
+            dao.autenticar("admin", "incorrecta" + i);
+        }
+        assertEquals(5, numero("SELECT fallos_seguidos FROM usuarios WHERE id = 1"));
+        assertEquals(0, numero("SELECT intentos_fallidos FROM usuarios WHERE id = 1"));
+        ejecutarSql("UPDATE usuarios SET bloqueado_hasta = NULL WHERE id = 1");   // pasó la espera
+        dao.autenticar("admin", "incorrecta");
+        assertEquals(6, numero("SELECT fallos_seguidos FROM usuarios WHERE id = 1"));
+        assertTrue(dao.autenticar("admin", CLAVE).isPresent());
+        assertEquals(0, numero("SELECT fallos_seguidos FROM usuarios WHERE id = 1"));
+    }
+
+    // Al llegar a 100 la cuenta queda bloqueada (sin fecha) hasta que otro ADMIN la desbloquee
+    @Test
+    void alLlegarACienFallosSeguidosSoloOtroAdminLaDesbloquea() {
+        Usuario otro = new Usuario("otro_admin", Rol.ADMIN);
+        dao.crear(otro, CLAVE, 1);
+        ejecutarSql("UPDATE usuarios SET fallos_seguidos = 99 WHERE id = 1");
+        assertTrue(dao.autenticar("admin", "incorrecta").isEmpty());
+        assertEquals("BLOQUEO_ACTIVADO", ultimoResultado());
+        assertNull(texto("SELECT bloqueado_hasta FROM usuarios WHERE id = 1"));   // no vence solo
+
+        assertTrue(dao.autenticar("admin", CLAVE).isEmpty());
+        assertEquals("CUENTA_BLOQUEADA", ultimoResultado());
+        assertTrue(dao.listar().stream().anyMatch(u -> u.getId() == 1 && u.isBloqueada()));
+        // Restablecer la contraseña no la desbloquea
+        dao.restablecerContrasena(1, "otra frase segura 99", otro.getId());
+        assertTrue(dao.autenticar("admin", "otra frase segura 99").isEmpty());
+
+        dao.desbloquear(1, otro.getId());
+        assertEquals(otro.getId(), numero("SELECT usuario_id FROM auditoria WHERE accion = 'CUENTA_DESBLOQUEADA'"));
+        assertEquals("bloqueada: no", texto("SELECT valor_nuevo FROM auditoria WHERE accion = 'CUENTA_DESBLOQUEADA'"));
+        assertTrue(dao.autenticar("admin", "otra frase segura 99").isPresent());
+        assertFalse(dao.listar().stream().anyMatch(Usuario::isBloqueada));
+    }
+
+    @Test
+    void noSeDesbloqueaUnaCuentaQueNoEstaBloqueadaNiLaPropia() {
+        Usuario otro = new Usuario("otro_admin", Rol.ADMIN);
+        dao.crear(otro, CLAVE, 1);
+        assertThrows(IllegalStateException.class, () -> dao.desbloquear(1, otro.getId()));
+        ejecutarSql("UPDATE usuarios SET fallos_seguidos = 100 WHERE id = 1");
+        assertThrows(IllegalArgumentException.class, () -> dao.desbloquear(1, 1));
+        assertEquals(0, numero("SELECT COUNT(*) FROM auditoria WHERE accion = 'CUENTA_DESBLOQUEADA'"));
+    }
+
+    // N1: otro ADMIN también quita un bloqueo de unos minutos (por ejemplo, si alguien bloqueó
+    // la cuenta a propósito), y queda en la auditoría con el motivo
+    @Test
+    void otroAdminQuitaTambienUnBloqueoPorTiempo() {
+        Usuario otro = new Usuario("otro_admin", Rol.ADMIN);
+        dao.crear(otro, CLAVE, 1);
+        for (int i = 0; i < 5; i++) {
+            dao.autenticar("admin", "incorrecta" + i);
+        }
+        assertTrue(dao.listar().stream().anyMatch(u -> u.getId() == 1 && u.isBloqueada()));
+        dao.desbloquear(1, otro.getId());
+        assertTrue(texto("SELECT valor_anterior FROM auditoria WHERE accion = 'CUENTA_DESBLOQUEADA'")
+                .startsWith("bloqueada: sí (hasta "));
+        assertEquals(0, numero("SELECT fallos_seguidos + intentos_fallidos FROM usuarios WHERE id = 1"));
+        assertTrue(dao.autenticar("admin", CLAVE).isPresent());
+    }
+
+    // Un bloqueo de unos minutos que ya pasó no cuenta como bloqueada
+    @Test
+    void unBloqueoVencidoNoSeDesbloquea() {
+        Usuario otro = new Usuario("otro_admin", Rol.ADMIN);
+        dao.crear(otro, CLAVE, 1);
+        ejecutarSql("UPDATE usuarios SET bloqueado_hasta = datetime('now', 'localtime', '-1 minutes') WHERE id = 1");
+        assertThrows(IllegalStateException.class, () -> dao.desbloquear(1, otro.getId()));
+    }
+
+    // Reactivar no quita el bloqueo por el tope (solo Desbloquear)
+    @Test
+    void reactivarNoQuitaElBloqueoPorCienFallos() {
+        Usuario otro = new Usuario("otro_admin", Rol.ADMIN);
+        dao.crear(otro, CLAVE, 1);
+        ejecutarSql("UPDATE usuarios SET fallos_seguidos = 100 WHERE id = 1");
+        dao.desactivar(1, otro.getId());
+        dao.reactivar(1, otro.getId());
+        assertTrue(dao.autenticar("admin", CLAVE).isEmpty());
+        assertEquals("CUENTA_BLOQUEADA", ultimoResultado());
+        assertEquals(100, numero("SELECT fallos_seguidos FROM usuarios WHERE id = 1"));
+    }
+
+    @Test
+    void unVendedorTambienQuedaBloqueadoALosCien() {
+        Usuario vendedor = new Usuario("vendedor", Rol.VENDEDOR);
+        dao.crear(vendedor, CLAVE, 1);
+        ejecutarSql("UPDATE usuarios SET fallos_seguidos = 99 WHERE username = 'vendedor'");
+        dao.autenticar("vendedor", "incorrecta");
+        assertEquals("BLOQUEO_ACTIVADO", ultimoResultado());
+        assertTrue(dao.autenticar("vendedor", CLAVE).isEmpty());
+        dao.desbloquear(vendedor.getId(), 1);
+        assertTrue(dao.autenticar("vendedor", CLAVE).isPresent());
+    }
+
+    // Si el fallo 100 es además el quinto de la ronda, gana el tope: sin fecha de fin
+    @Test
+    void elTopeGanaAunqueCoincidaConElQuintoIntento() {
+        ejecutarSql("UPDATE usuarios SET fallos_seguidos = 99, intentos_fallidos = 4 WHERE id = 1");
+        dao.autenticar("admin", "incorrecta");
+        assertNull(texto("SELECT bloqueado_hasta FROM usuarios WHERE id = 1"));
+        assertEquals(100, numero("SELECT fallos_seguidos FROM usuarios WHERE id = 1"));
+        assertTrue(dao.listar().stream().anyMatch(u -> u.getId() == 1 && u.isBloqueada()));
+    }
+
+    // La espera la deciden los fallos seguidos, no los intentos de la ronda: después de
+    // restablecer (intentos en 0) con 7 fallos previos, el siguiente bloqueo llega en el fallo 12
+    // y ya es de la ronda 2 (15 minutos)
+    @Test
+    void elBloqueoUsaLosFallosSeguidosAunqueLosIntentosSeHayanReiniciado() {
+        Usuario otro = new Usuario("otro_admin", Rol.ADMIN);
+        dao.crear(otro, CLAVE, 1);
+        ejecutarSql("UPDATE usuarios SET fallos_seguidos = 7, intentos_fallidos = 2 WHERE id = 1");
+        dao.restablecerContrasena(1, "otra frase segura 99", otro.getId());
+        assertEquals(0, numero("SELECT intentos_fallidos FROM usuarios WHERE id = 1"));
+        for (int i = 0; i < 5; i++) {
+            dao.autenticar("admin", "incorrecta" + i);
+        }
+        assertEquals("BLOQUEO_ACTIVADO", ultimoResultado());
+        assertEquals(12, numero("SELECT fallos_seguidos FROM usuarios WHERE id = 1"));
+        assertEquals(15, minutosDeBloqueo());
+    }
+
+    // Con la cuenta en el tope, la contraseña pedida con la sesión abierta pide cerrar la sesión
+    @Test
+    void conCienFallosLaContrasenaConLaSesionAbiertaPideCerrarLaSesion() {
+        ejecutarSql("UPDATE usuarios SET fallos_seguidos = 100 WHERE id = 1");
+        assertTrue(assertThrows(ContrasenaIncorrectaException.class,
+                () -> dao.confirmarContrasena(1, CLAVE)).isCuentaBloqueada());
+    }
+
+    // --- Contraseña pedida con la sesión abierta: cuenta para el bloqueo ---
+
+    @Test
+    void laContrasenaEquivocadaConLaSesionAbiertaCuentaComoFallo() {
+        ContrasenaIncorrectaException ex = assertThrows(ContrasenaIncorrectaException.class,
+                () -> dao.confirmarContrasena(1, "no es esta"));
+        assertFalse(ex.isCuentaBloqueada());
+        assertEquals("CONTRASENA_INCORRECTA", ultimoResultado());
+        assertEquals(1, numero("SELECT intentos_fallidos FROM usuarios WHERE id = 1"));
+        dao.confirmarContrasena(1, CLAVE);   // la correcta no lanza
+    }
+
+    @Test
+    void cincoContrasenasEquivocadasConLaSesionAbiertaBloqueanLaCuenta() {
+        for (int i = 0; i < 2; i++) {
+            final int n = i;
+            assertFalse(assertThrows(ContrasenaIncorrectaException.class,
+                    () -> dao.confirmarContrasena(1, "no es esta " + n)).isCuentaBloqueada());
+        }
+        for (int i = 0; i < 2; i++) {
+            final int n = i;
+            assertFalse(assertThrows(ContrasenaIncorrectaException.class,
+                    () -> dao.cambiarContrasena(1, "no es esta " + n, "otra frase segura 99")).isCuentaBloqueada());
+        }
+        // Un acierto en medio no reinicia los intentos (eso solo al entrar)
+        dao.confirmarContrasena(1, CLAVE);
+        ContrasenaIncorrectaException ex = assertThrows(ContrasenaIncorrectaException.class,
+                () -> dao.cambiarContrasena(1, "no es esta", "otra frase segura 99"));
+        assertTrue(ex.isCuentaBloqueada());
+        assertEquals(ContrasenaIncorrectaException.MENSAJE_BLOQUEO, ex.getMessage());
+        assertEquals("BLOQUEO_ACTIVADO", ultimoResultado());
+        // Ya bloqueada: ni la correcta sirve (y vuelve a pedir cerrar la sesión)
+        assertTrue(assertThrows(ContrasenaIncorrectaException.class,
+                () -> dao.confirmarContrasena(1, CLAVE)).isCuentaBloqueada());
+        assertTrue(dao.autenticar("admin", CLAVE).isEmpty());
+    }
 }

@@ -126,17 +126,22 @@ public class DobleFactorDAO {
 
     // Otro ADMIN reinicia el doble factor de una cuenta (por ejemplo, perdió el teléfono): se
     // borran la clave y los códigos y, al entrar, tendrá que activarlo de nuevo.
-    public void reiniciar(int usuarioId, int actorId) {
+    // También le pone una contraseña temporal que deberá cambiar al entrar (antes de activar el
+    // doble factor): si su contraseña estaba robada, quien la tiene no puede inscribir su propio
+    // teléfono. Todo en una transacción; se audita el reinicio y el restablecimiento.
+    public void reiniciar(int usuarioId, String contrasenaTemporal, int actorId) {
         if (usuarioId == actorId) {
             throw new IllegalArgumentException("No puedes reiniciar tu propio doble factor: pídeselo a otro "
                     + "administrador, o entra con un código de recuperación y configúralo de nuevo.");
         }
+        String hash = new UsuarioDAO().hashDeContrasenaTemporal(usuarioId, contrasenaTemporal);
         Transaccion.ejecutar("Error al reiniciar el doble factor", conn -> {
             if (!borrar(conn, usuarioId)) {
                 throw new IllegalStateException("Esa cuenta no tiene el doble factor activado.");
             }
             AuditoriaDAO.registrar(conn, actorId, AccionAuditada.DOBLE_FACTOR_REINICIADO,
                     AuditoriaDAO.ENTIDAD_USUARIO, usuarioId, "doble factor: activado", "doble factor: no activado");
+            UsuarioDAO.guardarContrasenaTemporal(conn, usuarioId, hash, actorId);
         });
     }
 
@@ -191,22 +196,38 @@ public class DobleFactorDAO {
                 return new Verificacion(Totp.yaUsado(clave, codigo, pasoActual, ultimoPaso)
                         ? Tipo.YA_USADO : Tipo.INCORRECTO, 0);
             }
-            // RFC 6238 §5.2: el mismo código no vale dos veces. La condición en el UPDATE hace
-            // que, si dos intentos llegan a la vez con el mismo código, solo uno lo consiga.
-            try (PreparedStatement ps = conn.prepareStatement("""
-                    UPDATE usuarios SET totp_ultimo_paso = ?
-                    WHERE id = ? AND (totp_ultimo_paso IS NULL OR totp_ultimo_paso < ?)
-                    """)) {
-                ps.setLong(1, paso.getAsLong());
-                ps.setInt(2, usuarioId);
-                ps.setLong(3, paso.getAsLong());
-                if (ps.executeUpdate() == 0) {
-                    return new Verificacion(Tipo.YA_USADO, 0);   // otro intento lo usó recién
-                }
+            if (!consumirPaso(conn, usuarioId, paso.getAsLong())) {
+                return new Verificacion(Tipo.YA_USADO, 0);   // otro intento lo usó recién
             }
             return new Verificacion(Tipo.TOTP, codigosSinUsar(conn, usuarioId));
         } catch (SQLException e) {
             throw new RuntimeException("Error al comprobar el código", e);
+        }
+    }
+
+    // RFC 6238 §5.2: el mismo código no vale dos veces. La condición en el UPDATE hace que, si
+    // dos intentos llegan a la vez con el mismo código, solo uno lo consiga (el otro ve 0 filas).
+    // Aparte para poder probar esa condición sin depender de dos hilos.
+    static boolean consumirPaso(Connection conn, int usuarioId, long paso) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("""
+                UPDATE usuarios SET totp_ultimo_paso = ?
+                WHERE id = ? AND (totp_ultimo_paso IS NULL OR totp_ultimo_paso < ?)
+                """)) {
+            ps.setLong(1, paso);
+            ps.setInt(2, usuarioId);
+            ps.setLong(3, paso);
+            return ps.executeUpdate() == 1;
+        }
+    }
+
+    // Un solo uso: la condición evita que dos intentos simultáneos usen el mismo código
+    static boolean marcarCodigoUsado(Connection conn, int filaId) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("""
+                UPDATE codigos_recuperacion SET usado_el = datetime('now', 'localtime')
+                WHERE id = ? AND usado_el IS NULL
+                """)) {
+            ps.setInt(1, filaId);
+            return ps.executeUpdate() == 1;
         }
     }
 
@@ -240,15 +261,8 @@ public class DobleFactorDAO {
         }
         int fila = filaId;
         return Transaccion.ejecutarYDevolver("Error al usar el código de recuperación", conn -> {
-            // Un solo uso: la condición evita que dos intentos simultáneos usen el mismo código
-            try (PreparedStatement ps = conn.prepareStatement("""
-                    UPDATE codigos_recuperacion SET usado_el = datetime('now', 'localtime')
-                    WHERE id = ? AND usado_el IS NULL
-                    """)) {
-                ps.setInt(1, fila);
-                if (ps.executeUpdate() == 0) {
-                    return new Verificacion(Tipo.INCORRECTO, 0);
-                }
+            if (!marcarCodigoUsado(conn, fila)) {
+                return new Verificacion(Tipo.INCORRECTO, 0);   // otro intento lo usó recién
             }
             int restantes = codigosSinUsar(conn, usuarioId);
             // Sin el código ni su prefijo: solo cuántos quedan

@@ -29,6 +29,7 @@ public final class UsuariosController {
         vista.setOnDesactivar(this::desactivar);
         vista.setOnReactivar(this::reactivar);
         vista.setOnReiniciarDobleFactor(this::reiniciarDobleFactor);
+        vista.setOnDesbloquear(this::desbloquear);
         recargar();
     }
 
@@ -202,20 +203,46 @@ public final class UsuariosController {
                 "\"" + elegido.getUsername() + "\" fue reactivado.");
     }
 
-    // Paso 6: para quien perdió el teléfono. La persona tendrá que activarlo de nuevo al entrar.
+    // Paso 6: para quien perdió el teléfono. Le pone además una contraseña temporal (la de los
+    // campos de arriba): al entrar la cambia y recién después activa el doble factor de nuevo. Así,
+    // si su contraseña estaba robada, quien la tiene no puede inscribir su propio teléfono.
     private void reiniciarDobleFactor() {
         Usuario elegido = elegidoParaModificar();
         if (elegido == null) {
             return;
         }
+        String contrasena = vista.getContrasenaIngresada();
+        if (!ValidacionContrasena.contrasenaAceptada(contrasena, vista.getRepeticionIngresada(),
+                elegido.getUsername(), vista::limpiarContrasenas)) {
+            return;
+        }
         if (!Mensajes.confirmar("¿Reiniciar el doble factor de \"" + elegido.getUsername() + "\"?\n"
-                + "Su app de autenticación y sus códigos de recuperación dejarán de servir. "
-                + "Al iniciar sesión tendrá que activarlo de nuevo.\n\n"
+                + "Su app de autenticación y sus códigos de recuperación dejarán de servir, y su contraseña "
+                + "pasa a ser la que escribiste. Al iniciar sesión tendrá que cambiarla y activar el doble "
+                + "factor de nuevo.\n\n"
                 + "Hazlo solo si comprobaste en persona que es quien lo pide.")) {
             return;
         }
-        ejecutar(() -> new DobleFactorDAO().reiniciar(elegido.getId(), sesion.getId()),
-                "Doble factor de \"" + elegido.getUsername() + "\" reiniciado.");
+        ejecutar(() -> new DobleFactorDAO().reiniciar(elegido.getId(), contrasena, sesion.getId()),
+                "Doble factor de \"" + elegido.getUsername() + "\" reiniciado y contraseña restablecida.\n"
+                + "Comunícale la contraseña en persona. Al entrar deberá cambiarla y activar el doble factor.",
+                vista::limpiarContrasenas);
+    }
+
+    // Quita un bloqueo por intentos fallidos: el de 100 seguidos solo se quita aquí; uno de unos
+    // minutos, también (auditado)
+    private void desbloquear() {
+        Usuario elegido = elegidoParaModificar();
+        if (elegido == null) {
+            return;
+        }
+        if (!Mensajes.confirmar("¿Desbloquear a \"" + elegido.getUsername() + "\"?\n"
+                + "Se bloqueó por intentos fallidos: alguien pudo estar probando contraseñas o códigos. "
+                + "Si no fue esa persona, restablece también su contraseña.")) {
+            return;
+        }
+        ejecutar(() -> dao.desbloquear(elegido.getId(), sesion.getId()),
+                "\"" + elegido.getUsername() + "\" fue desbloqueado.");
     }
 
     private void restablecerContrasena() {

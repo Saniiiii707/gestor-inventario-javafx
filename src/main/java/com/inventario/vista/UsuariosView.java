@@ -27,7 +27,8 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
 // Modo "nuevo" (sin fila elegida): crear un usuario.
-// Modo "edición" (con fila elegida): cambiar rol, vencimiento, restablecer contraseña, desactivar o reactivar.
+// Modo "edición" (con fila elegida): cambiar rol, vencimiento, restablecer contraseña, desactivar,
+// reactivar, reiniciar el doble factor o desbloquear.
 public final class UsuariosView extends VBox {
 
     private static final DateTimeFormatter FORMATO_FECHA = CampoFecha.FORMATO;
@@ -42,6 +43,11 @@ public final class UsuariosView extends VBox {
     private final CheckBox chkMostrar = new CheckBox("Mostrar contraseñas");
     private final DatePicker campoVence = new DatePicker();
     private final Label reglas = new Label();   // la política vigente: la pone el controlador
+    // Un botón desactivado no muestra tooltip: esta línea explica por qué "Reiniciar doble factor"
+    // está desactivado cuando solo falta la contraseña temporal
+    private final Label ayudaReiniciar = new Label(
+            "Para reiniciar el doble factor, escribe antes una contraseña temporal en los campos de "
+            + "contraseña: la persona deberá cambiarla al entrar.");
 
     private final Button btnCrear = new Button("Crear usuario");
     private final Button btnCambiarRol = new Button("Cambiar rol");
@@ -50,6 +56,7 @@ public final class UsuariosView extends VBox {
     private final Button btnDesactivar = new Button("Desactivar");
     private final Button btnReactivar = new Button("Reactivar");
     private final Button btnReiniciarDobleFactor = new Button("Reiniciar doble factor");
+    private final Button btnDesbloquear = new Button("Desbloquear");
     private final Button btnLimpiar = new Button("Limpiar");
 
     private int idSesion;   // quien inició sesión: no puede modificarse a sí mismo
@@ -112,7 +119,7 @@ public final class UsuariosView extends VBox {
         campoVence.setPrefWidth(170);
         CampoFecha.configurar(campoVence);
         reglas.setWrapText(true);
-        reglas.setStyle("-fx-text-fill: gray;");
+        reglas.setStyle(Estilos.TEXTO_SECUNDARIO);
 
         // Una sola casilla muestra u oculta las dos contraseñas.
         // bindBidirectional (y no bind) porque limpiar() también cambia ese valor.
@@ -146,7 +153,20 @@ public final class UsuariosView extends VBox {
         BooleanBinding elegidoConDobleFactor = Bindings.createBooleanBinding(
                 () -> getSeleccionado() != null && getSeleccionado().isDobleFactor(),
                 tabla.getSelectionModel().selectedItemProperty());
-        btnReiniciarDobleFactor.disableProperty().bind(elegidoConDobleFactor.not().or(esPropio));
+        // Reiniciar el doble factor también pone una contraseña temporal (la de los campos de arriba)
+        btnReiniciarDobleFactor.disableProperty().bind(elegidoConDobleFactor.not().or(esPropio)
+                .or(campoContrasena.textProperty().isEmpty()));
+        // Solo para una cuenta bloqueada por llegar al tope de fallos seguidos
+        BooleanBinding elegidoBloqueado = Bindings.createBooleanBinding(
+                () -> getSeleccionado() != null && getSeleccionado().isBloqueada(),
+                tabla.getSelectionModel().selectedItemProperty());
+        btnDesbloquear.disableProperty().bind(elegidoBloqueado.not().or(esPropio));
+        ayudaReiniciar.setWrapText(true);
+        ayudaReiniciar.setStyle(Estilos.TEXTO_SECUNDARIO);
+        BooleanBinding faltaTemporal = elegidoConDobleFactor.and(esPropio.not())
+                .and(campoContrasena.textProperty().isEmpty());
+        ayudaReiniciar.visibleProperty().bind(faltaTemporal);
+        ayudaReiniciar.managedProperty().bind(faltaTemporal);
         btnLimpiar.setOnAction(e -> limpiarFormulario());
 
         HBox fila1 = new HBox(10, campoUsuario, comboRol, campoVence);
@@ -155,13 +175,14 @@ public final class UsuariosView extends VBox {
         HBox.setHgrow(campoContrasena, Priority.ALWAYS);
         HBox.setHgrow(campoRepetir, Priority.ALWAYS);
         FlowPane botones = new FlowPane(10, 8, btnCrear, btnCambiarRol, btnVencimiento, btnRestablecer,
-                btnDesactivar, btnReactivar, btnReiniciarDobleFactor, btnLimpiar);
+                btnDesactivar, btnReactivar, btnReiniciarDobleFactor, btnDesbloquear, btnLimpiar);
 
         getChildren().addAll(
                 fila1,
                 fila2,
                 reglas,
                 botones,
+                ayudaReiniciar,
                 tabla);
     }
 
@@ -192,6 +213,9 @@ public final class UsuariosView extends VBox {
     }
 
     private static String estado(Usuario u) {
+        if (u.isBloqueada()) {
+            return "Bloqueada";
+        }
         if (u.estaVencida(LocalDate.now())) {
             return "Vencida";
         }
@@ -227,4 +251,5 @@ public final class UsuariosView extends VBox {
     public void setOnDesactivar(Runnable accion) { btnDesactivar.setOnAction(e -> accion.run()); }
     public void setOnReactivar(Runnable accion) { btnReactivar.setOnAction(e -> accion.run()); }
     public void setOnReiniciarDobleFactor(Runnable accion) { btnReiniciarDobleFactor.setOnAction(e -> accion.run()); }
+    public void setOnDesbloquear(Runnable accion) { btnDesbloquear.setOnAction(e -> accion.run()); }
 }

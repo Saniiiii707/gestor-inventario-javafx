@@ -29,7 +29,7 @@ public final class LoginView extends VBox {
         btnEntrar.setDefaultButton(true);           // Enter equivale a hacer clic en Entrar
         btnEntrar.setMaxWidth(Double.MAX_VALUE);    // botón del ancho del formulario
         aviso.setWrapText(true);
-        aviso.setStyle("-fx-text-fill: #b35900;");
+        aviso.setStyle(Estilos.AVISO);
         aviso.setVisible(false);
         aviso.setManaged(false);                    // sin aviso no ocupa lugar
 

@@ -12,9 +12,11 @@ import com.inventario.controlador.ParametrosController;
 import com.inventario.controlador.ProductosController;
 import com.inventario.controlador.ProveedoresController;
 import com.inventario.controlador.SegundoFactorController;
+import com.inventario.controlador.Sesiones;
 import com.inventario.controlador.UsuariosController;
 import com.inventario.dao.ArchivoRegistros;
 import com.inventario.dao.ConfiguracionDAO;
+import com.inventario.dao.ContrasenaIncorrectaException;
 import com.inventario.dao.CopiasSeguridad;
 import com.inventario.dao.Database;
 import com.inventario.dao.DobleFactorDAO;
@@ -76,10 +78,8 @@ public class App extends Application {
 
     private Stage stage; // una sola ventana: se cambia su contenido (escena) según la etapa
 
-    // Sesión: cada vez que se vuelve al login, el número cambia. Lo que quedó pendiente de una
-    // sesión anterior (un diálogo de archivo abierto, un "volver" de otra pantalla) lo compara
-    // y no hace nada si la sesión ya terminó.
-    private int numeroSesion;
+    // Sesión: cada vez que se vuelve al login, el número cambia (ver Sesiones)
+    private final Sesiones sesiones = new Sesiones();
     private VigilanteInactividad vigilante;
     private Usuario usuarioSesion;   // quien tiene la sesión abierta (null en el login)
 
@@ -222,7 +222,7 @@ public class App extends Application {
             Mensajes.mostrar(Alert.AlertType.WARNING, "No tienes permiso para hacer copias de seguridad.");
             return;
         }
-        int sesion = numeroSesion;
+        int sesion = sesiones.actual();
         FileChooser selector = new FileChooser();
         selector.setTitle("Guardar copia de seguridad");
         selector.setInitialFileName("inventario-copia-" + LocalDateTime.now().format(CopiasSeguridad.SELLO) + ".db");
@@ -230,7 +230,7 @@ public class App extends Application {
         File elegido = selector.showSaveDialog(stage);
         // El diálogo de archivos es del sistema y el cierre por inactividad no puede cerrarlo:
         // si la sesión terminó mientras estaba abierto, no se guarda nada
-        if (elegido == null || sesion != numeroSesion) {
+        if (elegido == null || !sesiones.sigue(sesion)) {
             return;
         }
 
@@ -301,17 +301,18 @@ public class App extends Application {
             vigilante.detener();
             vigilante = null;
         }
-        numeroSesion++;
+        sesiones.terminar();
     }
 
     // Envuelve una acción para que solo se ejecute si sigue la misma sesión
     private Runnable soloEnEstaSesion(Runnable accion) {
-        int sesion = numeroSesion;
-        return () -> {
-            if (sesion == numeroSesion) {
-                accion.run();
-            }
-        };
+        return sesiones.soloEnEsta(accion);
+    }
+
+    // Demasiadas contraseñas equivocadas con la sesión abierta: la cuenta quedó bloqueada
+    private Runnable alBloquearse() {
+        return soloEnEstaSesion(() -> cerrarSesion(AccionAuditada.SESION_CERRADA,
+                ContrasenaIncorrectaException.MENSAJE_BLOQUEO));
     }
 
     private void alIniciarSesion(Usuario usuario) {
@@ -322,6 +323,11 @@ public class App extends Application {
     // Lo que falta antes de la ventana principal, en orden: cambiar la contraseña que eligió un
     // administrador y, si es ADMIN sin doble factor, activarlo (paso 6, obligatorio)
     private void continuarSesion(Usuario usuario) {
+        continuarSesion(usuario, true);
+    }
+
+    // avisarPocosCodigos: false si ya se avisó cuántos códigos quedan (entró con uno de recuperación)
+    private void continuarSesion(Usuario usuario, boolean avisarPocosCodigos) {
         if (new UsuarioDAO().debeCambiarContrasena(usuario.getId())) {
             mostrarCambioContrasena(usuario, true);
             return;
@@ -333,9 +339,14 @@ public class App extends Application {
                 return;
             }
             int restantes = dobleFactor.codigosSinUsar(usuario.getId());
-            if (restantes <= 2) {
-                Mensajes.mostrar(Alert.AlertType.WARNING, "Te quedan " + restantes + " códigos de recuperación. "
-                        + "Usa \"Doble factor\" en la barra superior para configurarlo de nuevo y obtener códigos nuevos.");
+            if (avisarPocosCodigos && restantes <= 2) {
+                // Si la sesión se cierra por inactividad con el aviso abierto, no se abre la
+                // ventana principal al cerrarlo (revisión del paso 6)
+                sesiones.despuesDe(() -> Mensajes.mostrar(Alert.AlertType.WARNING, "Te quedan " + restantes
+                        + " códigos de recuperación. Usa \"Doble factor\" en la barra superior para "
+                        + "configurarlo de nuevo y obtener códigos nuevos."),
+                        () -> mostrarVentanaPrincipal(usuario));
+                return;
             }
         }
         mostrarVentanaPrincipal(usuario);
@@ -350,13 +361,20 @@ public class App extends Application {
         PauseTransition limite = new PauseTransition(Duration.minutes(2));
         new SegundoFactorController(vista, usuario, resultado -> {
             limite.stop();
-            if (resultado.conRecuperacion()) {
-                Mensajes.mostrar(Alert.AlertType.INFORMATION, "Entraste con un código de recuperación; ese código "
-                        + "ya no sirve. Te quedan " + resultado.restantes() + ".\n\n"
-                        + "Si perdiste el teléfono, usa \"Doble factor\" en la barra superior para configurarlo "
-                        + "en otro teléfono. Eso también te da códigos nuevos.");
+            Usuario entro = resultado.usuario();
+            if (!resultado.conRecuperacion()) {
+                alIniciarSesion(entro);
+                return;
             }
-            alIniciarSesion(resultado.usuario());
+            // La sesión (y su cierre por inactividad) empieza antes del aviso: si nadie lo atiende,
+            // se cierra la sesión y al cerrarse el aviso no se abre nada. Este aviso ya dice cuántos
+            // códigos quedan, así que después no se repite el de "Te quedan N".
+            sesiones.iniciarConAviso(() -> empezarSesion(entro),
+                    () -> Mensajes.mostrar(Alert.AlertType.INFORMATION, "Entraste con un código de recuperación; "
+                            + "ese código ya no sirve. Te quedan " + resultado.restantes() + ".\n\n"
+                            + "Si perdiste el teléfono, usa \"Doble factor\" en la barra superior para configurarlo "
+                            + "en otro teléfono. Eso también te da códigos nuevos."),
+                    () -> continuarSesion(entro, false));
         }, () -> {
             limite.stop();
             mostrarLogin();
@@ -383,7 +401,7 @@ public class App extends Application {
 
         ActivarDobleFactorView vista = new ActivarDobleFactorView();
         new ActivarDobleFactorController(vista, usuario, obligatorio,
-                codigos -> mostrarCodigosRecuperacion(codigos, despues), alCancelar);
+                codigos -> mostrarCodigosRecuperacion(codigos, despues), alCancelar, alBloquearse());
         // Con el QR la pantalla es alta. La ventana nace con el alto que entra en la pantalla (en
         // una de 1366x768 no entran 760 px: el gestor de ventanas la achicaba al abrirse un aviso,
         // prueba manual 2026-12-18) y lo que no entra se desplaza.
@@ -395,10 +413,10 @@ public class App extends Application {
         stage.centerOnScreen();
     }
 
-    // Los códigos de recuperación, una sola vez
     private static final double ALTO_ACTIVACION = 800;
     private static final double MARGEN_BARRA_TITULO = 40;   // la barra de título de la ventana
 
+    // Los códigos de recuperación, una sola vez
     private void mostrarCodigosRecuperacion(List<String> codigos, Runnable despues) {
         CodigosRecuperacionView vista = new CodigosRecuperacionView(
                 codigos.stream().map(CodigosRecuperacion::conGuiones).toList());
@@ -417,7 +435,7 @@ public class App extends Application {
                 : () -> volverA(anterior));
 
         CambiarContrasenaView vista = new CambiarContrasenaView();
-        new CambiarContrasenaController(vista, usuario, obligatorio, alTerminar, alCancelar);
+        new CambiarContrasenaController(vista, usuario, obligatorio, alTerminar, alCancelar, alBloquearse());
         stage.setScene(new Scene(vista, 480, 500));
         stage.sizeToScene();
         stage.centerOnScreen();

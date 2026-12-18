@@ -60,7 +60,7 @@ public final class ParametrosView extends VBox {
 
     private static Label gris(String texto) {
         Label etiqueta = new Label(texto);
-        etiqueta.setStyle("-fx-text-fill: gray;");
+        etiqueta.setStyle(Estilos.TEXTO_SECUNDARIO);
         return etiqueta;
     }
 

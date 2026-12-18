@@ -37,7 +37,8 @@ public class LoginController {
                 // Tampoco dice cuánto dura el bloqueo (eso va en el manual de usuario).
                 Mensajes.mostrar(Alert.AlertType.WARNING,
                         "Usuario o contraseña incorrectos.\n"
-                        + "Si fallaste varias veces seguidas, espera unos minutos antes de volver a intentar.");
+                        + "Si fallaste varias veces seguidas, la cuenta puede estar bloqueada; "
+                        + "consulta a otro administrador.");
                 vista.limpiarContrasena();
             } else if (encontrado.get().faltaCodigo()) {
                 alPedirCodigo.accept(encontrado.get().usuario());

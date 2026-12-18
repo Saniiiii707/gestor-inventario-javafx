@@ -34,7 +34,7 @@ public final class CambiarContrasenaView extends VBox {
         explicacion.setMinHeight(USE_PREF_SIZE);
         reglas.setWrapText(true);
         reglas.setMinHeight(USE_PREF_SIZE);
-        reglas.setStyle("-fx-text-fill: gray;");
+        reglas.setStyle(Estilos.TEXTO_SECUNDARIO);
 
         // Una casilla para las dos contraseñas nuevas; la actual tiene su propio botón
         campoNueva.mostrarProperty().bindBidirectional(chkMostrar.selectedProperty());

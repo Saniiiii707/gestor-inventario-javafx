@@ -114,7 +114,7 @@ public final class AuditoriaView extends VBox {
         FlowPane fila2 = new FlowPane(10, 8, campoDesde, campoHasta, comboUsuario, comboAccion,
                 btnBuscar, btnQuitarFiltros);
         fila2.setAlignment(Pos.CENTER_LEFT);
-        lblCantidad.setStyle("-fx-text-fill: gray;");
+        lblCantidad.setStyle(Estilos.TEXTO_SECUNDARIO);
 
         getChildren().addAll(fila1, fila2, tablaAuditoria, tablaAccesos);
     }

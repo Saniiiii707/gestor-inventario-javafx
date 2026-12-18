@@ -1,5 +1,6 @@
 package com.inventario.controlador;
 
+import com.inventario.dao.ContrasenaIncorrectaException;
 import com.inventario.dao.DobleFactorDAO;
 import com.inventario.dao.UsuarioDAO;
 import com.inventario.modelo.Usuario;
@@ -25,14 +26,17 @@ public class ActivarDobleFactorController {
     private final Usuario sesion;
     private final boolean obligatorio;
     private final Consumer<List<String>> alActivar;   // recibe los códigos de recuperación
+    private final Runnable alBloquearse;   // demasiadas contraseñas equivocadas: App cierra la sesión
     private final byte[] clave = Totp.nuevaClave();
 
     public ActivarDobleFactorController(ActivarDobleFactorView vista, Usuario sesion, boolean obligatorio,
-                                        Consumer<List<String>> alActivar, Runnable alCancelar) {
+                                        Consumer<List<String>> alActivar, Runnable alCancelar,
+                                        Runnable alBloquearse) {
         this.vista = vista;
         this.sesion = sesion;
         this.obligatorio = obligatorio;
         this.alActivar = alActivar;
+        this.alBloquearse = alBloquearse;
         vista.setModoObligatorio(obligatorio);
         // El QR lleva el enlace otpauth:// (con la clave); el enlace ya no se muestra como texto
         vista.mostrarClave(Totp.base32EnGrupos(clave),
@@ -51,11 +55,10 @@ public class ActivarDobleFactorController {
         }
         try {
             // Para reemplazarlo desde la sesión abierta, la contraseña: quien encuentre la sesión
-            // abierta no puede cambiar el doble factor por uno propio
-            if (!obligatorio && !usuarios.contrasenaCorrecta(sesion.getId(), vista.getContrasena())) {
-                Mensajes.mostrar(Alert.AlertType.WARNING, "La contraseña no es correcta.");
-                vista.limpiarContrasena();
-                return;
+            // abierta no puede cambiar el doble factor por uno propio. Cada error cuenta para el
+            // bloqueo; si la bloquea, se cierra la sesión.
+            if (!obligatorio) {
+                usuarios.confirmarContrasena(sesion.getId(), vista.getContrasena());
             }
             if (vista.getCodigo().isBlank()) {
                 Mensajes.mostrar(Alert.AlertType.WARNING, "Escribe el código de 6 dígitos que muestra la app.");
@@ -71,6 +74,14 @@ public class ActivarDobleFactorController {
             }
             Arrays.fill(clave, (byte) 0);   // ya quedó guardada; esta copia no hace falta
             alActivar.accept(codigos.get());
+        } catch (ContrasenaIncorrectaException ex) {
+            if (ex.isCuentaBloqueada()) {
+                Arrays.fill(clave, (byte) 0);
+                alBloquearse.run();
+                return;
+            }
+            Mensajes.mostrar(Alert.AlertType.WARNING, "La contraseña no es correcta.");
+            vista.limpiarContrasena();
         } catch (IllegalArgumentException | IllegalStateException ex) {
             Mensajes.mostrar(Alert.AlertType.WARNING, ex.getMessage());
         } catch (RuntimeException ex) {

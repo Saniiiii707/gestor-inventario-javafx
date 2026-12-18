@@ -176,7 +176,7 @@ public final class ProductosView extends VBox {
         btnEliminar.disableProperty().bind(sinSeleccion);
         btnLimpiar.setOnAction(e -> limpiarFormulario());
 
-        lblAlerta.setStyle("-fx-text-fill: #c62828; -fx-font-weight: bold;");
+        lblAlerta.setStyle(Estilos.ERROR + " -fx-font-weight: bold;");
         lblAlerta.setVisible(false);
         lblAlerta.setManaged(false); // oculto y sin ocupar espacio mientras no haya alertas
 

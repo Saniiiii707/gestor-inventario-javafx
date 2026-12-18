@@ -26,7 +26,15 @@ public class UsuarioDAO {
 
     private static final String HASH_PROVISORIO = "provisorio";
     private static final int MAX_INTENTOS = 5;
-    public static final int MINUTOS_BLOQUEO = 5;
+    // Bloqueo creciente: cada 5 fallos seguidos la espera es más larga (5, 15 y después 60
+    // minutos). Así se frena a quien prueba sin parar. El último escalón es de 60 minutos y no de
+    // 24 horas (revisión de las correcciones, decidido con el auditor): con 24 h, alguien frente a
+    // la PC dejaba afuera al ADMIN un día entero con unos 20 intentos. Otro ADMIN puede quitar
+    // cualquier bloqueo con Desbloquear.
+    // Tope (NIST SP 800-63B-4 §3.2.2: no más de 100 intentos fallidos seguidos por cuenta): al
+    // llegar a 100 la cuenta queda bloqueada hasta que otro ADMIN la desbloquee desde Usuarios.
+    // El contador de fallos seguidos solo vuelve a 0 al entrar bien (o al desbloquearla).
+    public static final int MAX_FALLOS_SEGUIDOS = 100;
 
     private static final String HASH_DE_RELLENO = Contrasenas.hashear("relleno-para-igualar-tiempos");
 
@@ -41,7 +49,7 @@ public class UsuarioDAO {
     private record Cuenta(String username, String hash) { }
 
     private record Credenciales(int id, String username, String hash, Rol rol,
-                            boolean activo, boolean bloqueado, boolean dobleFactor) { }
+                                boolean activo, boolean bloqueado, boolean dobleFactor) { }
 
     // Resultado del primer paso (contraseña). faltaCodigo: la cuenta tiene doble factor y
     // todavía no entró: hay que pedir el código (verificarSegundoFactor) antes de abrir la sesión.
@@ -100,7 +108,10 @@ public class UsuarioDAO {
 
     // Lista para la pestaña Usuarios. No lee el hash: no hace falta para mostrar.
     public List<Usuario> listar() {
-        String sql = "SELECT id, username, rol, activo, vence_el, totp_clave IS NOT NULL AS doble_factor "
+        // bloqueada: por el tope de fallos seguidos o por un bloqueo de unos minutos vigente
+        String sql = "SELECT id, username, rol, activo, vence_el, totp_clave IS NOT NULL AS doble_factor, "
+                + "(fallos_seguidos >= " + MAX_FALLOS_SEGUIDOS
+                + " OR COALESCE(bloqueado_hasta > datetime('now', 'localtime'), 0)) AS bloqueada "
                 + "FROM usuarios ORDER BY username";
         List<Usuario> usuarios = new ArrayList<>();
         try (Connection conn = Database.getConnection();
@@ -115,6 +126,7 @@ public class UsuarioDAO {
                         rs.getInt("activo") == 1,
                         fecha(rs.getString("vence_el")));
                 u.setDobleFactor(rs.getInt("doble_factor") == 1);
+                u.setBloqueada(rs.getInt("bloqueada") == 1);
                 usuarios.add(u);
             }
         } catch (SQLException e) {
@@ -232,6 +244,9 @@ public class UsuarioDAO {
     }
 
     Optional<SegundoFactor> verificarSegundoFactor(int id, String codigo, Instant ahora) {
+        // Como en el primer paso: si la cuenta venció entre la contraseña y el código (por
+        // ejemplo, a medianoche), queda desactivada y no entra
+        desactivarVencidas();
         Optional<Credenciales> encontrado = buscarCredenciales(id);
         if (encontrado.isEmpty()) {
             return Optional.empty();
@@ -267,9 +282,29 @@ public class UsuarioDAO {
     }
 
     // Para volver a configurar el doble factor desde la sesión: pide la contraseña, como
-    // "Cambiar mi contraseña" (quien encuentre la sesión abierta no puede cambiarlo sin ella)
-    public boolean contrasenaCorrecta(int id, String contrasena) {
-        return Contrasenas.verificar(contrasena, leerCuenta(id).hash());
+    // "Cambiar mi contraseña" (quien encuentre la sesión abierta no puede cambiarlo sin ella).
+    // Si no es correcta lanza ContrasenaIncorrectaException (ver confirmarContrasena).
+    public void confirmarContrasena(int id, String contrasena) {
+        confirmarContrasena(id, contrasena, leerCuenta(id));
+    }
+
+    // Con la sesión abierta, una contraseña equivocada cuenta como un intento fallido más (mismo
+    // bloqueo que el login): si no, quien encuentre la sesión abierta podría probar sin límite.
+    // Si con ese intento se bloquea la cuenta (o ya lo estaba), la excepción lo indica y el
+    // controlador cierra la sesión. Un acierto no reinicia los contadores: eso solo al entrar.
+    private void confirmarContrasena(int id, String contrasena, Cuenta cuenta) {
+        boolean correcta = Contrasenas.verificar(contrasena, cuenta.hash());
+        Optional<Credenciales> c = buscarCredenciales(id);
+        if (c.isPresent() && c.get().bloqueado()) {
+            registro.registrar(cuenta.username(), id, ResultadoAcceso.CUENTA_BLOQUEADA);
+            throw new ContrasenaIncorrectaException(true);
+        }
+        if (!correcta) {
+            boolean seBloqueo = registrarFallo(id);
+            registro.registrar(cuenta.username(), id,
+                    seBloqueo ? ResultadoAcceso.BLOQUEO_ACTIVADO : ResultadoAcceso.CONTRASENA_INCORRECTA);
+            throw new ContrasenaIncorrectaException(seBloqueo);
+        }
     }
 
     // Desactiva las cuentas con fecha de vencimiento anterior a hoy y lo audita (actor: Sistema).
@@ -295,9 +330,12 @@ public class UsuarioDAO {
         });
     }
 
+    // bloqueado: el bloqueo temporal sigue vigente o llegó al tope de fallos seguidos
     private static final String CREDENCIALES = """
             SELECT id, username, password_hash, rol, activo,
-                   COALESCE(bloqueado_hasta > datetime('now', 'localtime'), 0) AS bloqueado,
+                   (COALESCE(bloqueado_hasta > datetime('now', 'localtime'), 0)
+                    OR fallos_seguidos >= """ + MAX_FALLOS_SEGUIDOS + """
+            ) AS bloqueado,
                    totp_clave IS NOT NULL AS doble_factor
             FROM usuarios
             """;
@@ -341,23 +379,40 @@ public class UsuarioDAO {
         }
     }
 
+    // Suma un fallo. True si con él la cuenta quedó bloqueada (por un rato o, al llegar al tope,
+    // hasta que la desbloquee otro ADMIN). En el SET, SQLite usa los valores de antes del UPDATE;
+    // en el RETURNING, los nuevos. Los intentos hechos durante un bloqueo no llegan aquí
+    // (autenticar y verificarSegundoFactor lo comprueban antes).
+    // La espera la decide la ronda = fallos seguidos / 5, no cuántos bloqueos hubo: restablecer
+    // la contraseña o reactivar ponen intentos_fallidos en 0 pero no fallos_seguidos, así que
+    // con 7 fallos previos el siguiente bloqueo llega en el fallo 12, ya en la ronda 2 (15 min).
+    // Es lo buscado: la espera depende de todos los errores seguidos.
     private boolean registrarFallo(int id) {
         String sql = """
             UPDATE usuarios SET
-                bloqueado_hasta = CASE WHEN intentos_fallidos + 1 >= ?
-                                       THEN datetime('now', 'localtime', ?) ELSE NULL END,
+                fallos_seguidos = fallos_seguidos + 1,
+                bloqueado_hasta = CASE
+                    WHEN fallos_seguidos + 1 >= ? THEN NULL
+                    WHEN intentos_fallidos + 1 >= ? THEN datetime('now', 'localtime',
+                        CASE (fallos_seguidos + 1) / ?
+                            WHEN 0 THEN '+5 minutes' WHEN 1 THEN '+5 minutes'
+                            WHEN 2 THEN '+15 minutes'
+                            ELSE '+60 minutes' END)
+                    ELSE NULL END,
                 intentos_fallidos = CASE WHEN intentos_fallidos + 1 >= ?
                                          THEN 0 ELSE intentos_fallidos + 1 END
             WHERE id = ?
-            RETURNING bloqueado_hasta IS NOT NULL AS bloqueo
+            RETURNING bloqueado_hasta IS NOT NULL OR fallos_seguidos >= ? AS bloqueo
             """;
         try (Connection conn = Database.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
-            ps.setInt(1, MAX_INTENTOS);
-            ps.setString(2, "+" + MINUTOS_BLOQUEO + " minutes");
+            ps.setInt(1, MAX_FALLOS_SEGUIDOS);
+            ps.setInt(2, MAX_INTENTOS);
             ps.setInt(3, MAX_INTENTOS);
-            ps.setInt(4, id);
+            ps.setInt(4, MAX_INTENTOS);
+            ps.setInt(5, id);
+            ps.setInt(6, MAX_FALLOS_SEGUIDOS);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() && rs.getInt("bloqueo") == 1;
             }
@@ -366,8 +421,10 @@ public class UsuarioDAO {
         }
     }
 
+    // Al entrar bien (contraseña y, si tiene, código): todos los contadores vuelven a 0
     private void reiniciarIntentos(int id) {
-        String sql = "UPDATE usuarios SET intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id = ?";
+        String sql = "UPDATE usuarios SET intentos_fallidos = 0, fallos_seguidos = 0, bloqueado_hasta = NULL "
+                + "WHERE id = ?";
         try (Connection conn = Database.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
@@ -498,8 +555,52 @@ public class UsuarioDAO {
         });
     }
 
-    // Para quien olvidó su contraseña. También desbloquea la cuenta.
+    // Otro ADMIN quita un bloqueo desde Usuarios: el del tope de fallos seguidos (solo se quita
+    // así) o uno de unos minutos que siga vigente (para no esperar, por ejemplo si alguien
+    // bloqueó la cuenta a propósito). Vuelve todos los contadores a 0. Nunca la propia cuenta
+    // (también lo impide el controlador). Queda en la auditoría, con el motivo del bloqueo.
+    public void desbloquear(int id, int actorId) {
+        if (id == actorId) {
+            throw new IllegalArgumentException("No puedes desbloquear tu propia cuenta: pídeselo a otro administrador.");
+        }
+        Transaccion.ejecutar("Error al desbloquear el usuario", conn -> {
+            String motivo;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT fallos_seguidos >= ? AS tope, bloqueado_hasta FROM usuarios WHERE id = ? "
+                    + "AND (fallos_seguidos >= ? OR bloqueado_hasta > datetime('now', 'localtime'))")) {
+                ps.setInt(1, MAX_FALLOS_SEGUIDOS);
+                ps.setInt(2, id);
+                ps.setInt(3, MAX_FALLOS_SEGUIDOS);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new IllegalStateException("Esa cuenta no está bloqueada.");
+                    }
+                    motivo = rs.getInt("tope") == 1
+                            ? "sí (" + MAX_FALLOS_SEGUIDOS + " intentos fallidos seguidos)"
+                            : "sí (hasta " + rs.getString("bloqueado_hasta") + ")";
+                }
+            }
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE usuarios SET fallos_seguidos = 0, intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id = ?")) {
+                ps.setInt(1, id);
+                ps.executeUpdate();
+            }
+            AuditoriaDAO.registrar(conn, actorId, AccionAuditada.CUENTA_DESBLOQUEADA,
+                    AuditoriaDAO.ENTIDAD_USUARIO, id, new Cambios().campo("bloqueada", motivo, "no"));
+        });
+    }
+
+    // Para quien olvidó su contraseña. También quita el bloqueo temporal (no el del tope de
+    // fallos seguidos: ese se quita con desbloquear).
     public void restablecerContrasena(int id, String nuevaContrasena, int actorId) {
+        String hash = hashDeContrasenaTemporal(id, nuevaContrasena);
+        Transaccion.ejecutar("Error al restablecer la contraseña",
+                conn -> guardarContrasenaTemporal(conn, id, hash, actorId));
+    }
+
+    // Valida una contraseña temporal (política vigente y distinta de la actual) y devuelve su
+    // hash. Se calcula antes de abrir la transacción (BCrypt es lento a propósito).
+    String hashDeContrasenaTemporal(int id, String nuevaContrasena) {
         Cuenta cuenta = leerCuenta(id);
         String valida = Validaciones.contrasenaValida(nuevaContrasena, politica(), cuenta.username());
 
@@ -508,22 +609,24 @@ public class UsuarioDAO {
         if (Contrasenas.verificar(valida, cuenta.hash())) {
             throw new IllegalStateException("La nueva contraseña debe ser distinta de la actual.");
         }
+        return Contrasenas.hashear(valida);
+    }
 
-        String hash = Contrasenas.hashear(valida);
-        Transaccion.ejecutar("Error al restablecer la contraseña", conn -> {
-            String sql = "UPDATE usuarios SET password_hash = ?, intentos_fallidos = 0, bloqueado_hasta = NULL, "
-                    + "debe_cambiar_contrasena = 1 WHERE id = ?";
-            try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setString(1, hash);
-                ps.setInt(2, id);
-                if (ps.executeUpdate() == 0) {
-                    return;
-                }
+    // Guarda la contraseña temporal (deberá cambiarla al entrar) dentro de la transacción de
+    // quien llama, y lo audita. También la usa el reinicio del doble factor.
+    static void guardarContrasenaTemporal(Connection conn, int id, String hash, int actorId) throws SQLException {
+        String sql = "UPDATE usuarios SET password_hash = ?, intentos_fallidos = 0, bloqueado_hasta = NULL, "
+                + "debe_cambiar_contrasena = 1 WHERE id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, hash);
+            ps.setInt(2, id);
+            if (ps.executeUpdate() == 0) {
+                return;
             }
-            // Sin valores: ni la contraseña ni su hash pasan nunca a la auditoría
-            AuditoriaDAO.registrar(conn, actorId, AccionAuditada.CONTRASENA_RESTABLECIDA,
-                    AuditoriaDAO.ENTIDAD_USUARIO, id, null, null);
-        });
+        }
+        // Sin valores: ni la contraseña ni su hash pasan nunca a la auditoría
+        AuditoriaDAO.registrar(conn, actorId, AccionAuditada.CONTRASENA_RESTABLECIDA,
+                AuditoriaDAO.ENTIDAD_USUARIO, id, null, null);
     }
 
     // Lee el nombre y el hash guardado. Si el usuario no existe, los dos son null.
@@ -558,13 +661,12 @@ public class UsuarioDAO {
     }
 
     // La propia persona cambia su contraseña. Exige la actual: así, quien encuentre
-    // la sesión abierta no puede cambiarla sin conocerla.
+    // la sesión abierta no puede cambiarla sin conocerla. Una actual equivocada cuenta como
+    // intento fallido (ver confirmarContrasena).
     public void cambiarContrasena(int id, String actual, String nueva) {
         Cuenta cuenta = leerCuenta(id);
         String hashActual = cuenta.hash();
-        if (!Contrasenas.verificar(actual, hashActual)) {
-            throw new ContrasenaIncorrectaException();
-        }
+        confirmarContrasena(id, actual, cuenta);
         Validaciones.contrasenaValida(nueva, politica(), cuenta.username());
         if (Contrasenas.verificar(nueva, hashActual)) {
             // Misma regla y mismo tipo de excepción que en restablecerContrasena

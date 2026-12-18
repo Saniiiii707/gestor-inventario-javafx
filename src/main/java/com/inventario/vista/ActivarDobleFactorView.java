@@ -1,5 +1,6 @@
 package com.inventario.vista;
 
+import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.canvas.Canvas;
@@ -51,14 +52,14 @@ public final class ActivarDobleFactorView extends VBox {
         Label alternativa = etiqueta("¿No puedes escanearlo? Elige \"Introducir una clave de configuración\" "
                 + "y escribe esta clave (tipo: basada en el tiempo). "
                 + "Solo letras A–Z y números 2–7 (no hay 0 ni 1).");
-        alternativa.setStyle("-fx-text-fill: gray;");
+        alternativa.setStyle(Estilos.TEXTO_SECUNDARIO);
         campoClave.setEditable(false);
         campoClave.setFocusTraversable(false);
         campoClave.setStyle("-fx-font-family: monospace; -fx-font-size: 15px;");
 
         Label aviso = etiqueta("El código QR y la clave se muestran una sola vez. No les saques foto ni los "
                 + "guardes en la PC.");
-        aviso.setStyle("-fx-text-fill: #b35900;");
+        aviso.setStyle(Estilos.AVISO);
         Label paso2 = etiqueta("2. Escribe el código de 6 dígitos que muestra la app.");
 
         campoCodigo.setPromptText("Código de 6 dígitos");
@@ -102,6 +103,9 @@ public final class ActivarDobleFactorView extends VBox {
                     + "servir. Para confirmar que eres tú, escribe primero tu contraseña.");
             btnCancelar.setText("Cancelar");
         }
+        // El cursor empieza en lo primero que hay que escribir: la contraseña (arriba) o, en el
+        // obligatorio, el código. Después de mostrar la ventana (antes no se puede enfocar).
+        Platform.runLater(obligatorio ? campoCodigo::requestFocus : campoContrasena::enfocar);
     }
 
     // modulos: la matriz del QR (true = negro), margen blanco incluido. Se dibuja con módulos

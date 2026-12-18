@@ -38,7 +38,8 @@ public class SegundoFactorController {
             } else {
                 // Mismo mensaje para código equivocado, cuenta bloqueada o desactivada
                 Mensajes.mostrar(Alert.AlertType.WARNING, "Código incorrecto.\n"
-                        + "Si fallaste varias veces seguidas, espera unos minutos antes de volver a intentar.");
+                        + "Si fallaste varias veces seguidas, la cuenta puede estar bloqueada; "
+                        + "consulta a otro administrador.");
                 vista.limpiarCodigo();
             }
         } catch (CodigoYaUsadoException ex) {

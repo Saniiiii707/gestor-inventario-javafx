@@ -34,7 +34,7 @@ public final class ConfiguracionInicialView extends VBox {
         explicacion.setMinHeight(USE_PREF_SIZE);
         reglas.setWrapText(true);
         reglas.setMinHeight(USE_PREF_SIZE);
-        reglas.setStyle("-fx-text-fill: gray;");
+        reglas.setStyle(Estilos.TEXTO_SECUNDARIO);
         Label reglasUsuario = new Label(
                 "El usuario debe tener de 3 a 30 caracteres y empezar con una letra.\n"
                 + "Puede contener letras sin tilde, números, punto (.) y guion bajo (_).\n"
@@ -42,7 +42,7 @@ public final class ConfiguracionInicialView extends VBox {
                 + "Ejemplos: ana, ana.gimenez, ana_g");
         reglasUsuario.setWrapText(true);
         reglasUsuario.setMinHeight(USE_PREF_SIZE);
-        reglasUsuario.setStyle("-fx-text-fill: gray;");
+        reglasUsuario.setStyle(Estilos.TEXTO_SECUNDARIO);
 
         campoUsuario.setPromptText("Nombre de usuario");
         // bindBidirectional y no bind: limpiar() hace setSelected(false), y con bind lanzaría excepción

@@ -11,6 +11,7 @@ public final class Usuario {
     private boolean activo;
     private LocalDate venceEl;   // null = la cuenta no vence
     private boolean dobleFactor; // tiene el doble factor activado (solo para mostrar)
+    private boolean bloqueada;   // bloqueada por intentos fallidos, por un rato o por el tope (solo para mostrar)
 
     public Usuario(String username, Rol rol) {
         setUsername(username);
@@ -58,6 +59,8 @@ public final class Usuario {
 
     public boolean isDobleFactor() { return dobleFactor; }
     public void setDobleFactor(boolean dobleFactor) { this.dobleFactor = dobleFactor; }
+    public boolean isBloqueada() { return bloqueada; }
+    public void setBloqueada(boolean bloqueada) { this.bloqueada = bloqueada; }
 
     public boolean esAdmin() { return rol == Rol.ADMIN; }
 

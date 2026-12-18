@@ -218,6 +218,10 @@ public class Database{
             agregarColumnaSiFalta(conn, "usuarios", "intentos_fallidos",
                     "INTEGER NOT NULL DEFAULT 0 CHECK (intentos_fallidos >= 0)");
             agregarColumnaSiFalta(conn, "usuarios", "bloqueado_hasta", "TEXT");
+            // Fallos seguidos (NIST SP 800-63B-4 §3.2.2, máximo 100): no vuelve a 0 al bloquear,
+            // solo al entrar bien o al desbloquear la cuenta (ver UsuarioDAO.registrarFallo)
+            agregarColumnaSiFalta(conn, "usuarios", "fallos_seguidos",
+                    "INTEGER NOT NULL DEFAULT 0 CHECK (fallos_seguidos >= 0)");
             agregarColumnaSiFalta(conn, "usuarios", "debe_cambiar_contrasena",
                     "INTEGER NOT NULL DEFAULT 0 CHECK (debe_cambiar_contrasena IN (0, 1))");
             // Paso 4: fecha de vencimiento de la cuenta (AAAA-MM-DD; NULL = no vence).
@@ -286,8 +290,10 @@ public class Database{
     // sqlite.org/lang_altertable.html, sección 7, en una transacción: tabla nueva (sin IF NOT
     // EXISTS), copia con las columnas nombradas, borrar, renombrar y restaurar el contador de ids
     // (los archivos de archivo/ tienen los ids viejos: no deben repetirse). Ninguna tabla apunta
-    // a registro_accesos, así que foreign_keys puede seguir activo. Si algo falla, rollback y la
-    // tabla queda como estaba (la app sigue, pero no podrá registrar CODIGO_INCORRECTO).
+    // a registro_accesos, así que foreign_keys puede seguir activo. Si algo falla, rollback (la
+    // tabla queda como estaba) y la excepción sigue hasta App.prepararDatos, que cierra la app
+    // como con cualquier otro fallo al preparar la base: abierta, cada código equivocado violaría
+    // el CHECK viejo y el segundo paso del login fallaría.
     private static void ampliarResultadosDeAcceso(Connection conn) throws SQLException {
         try (Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery(

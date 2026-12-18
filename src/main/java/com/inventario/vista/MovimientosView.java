@@ -235,7 +235,7 @@ public final class MovimientosView extends VBox {
                         + " | Diferencia: " + (diferencia >= 0 ? "+" : "") + diferencia;
                 if (p.esStockBajo(cantidad)) {
                     texto2 += "  (quedará en stock bajo; mínimo: " + p.getStockMinimo() + ")";
-                    lblResumen.setStyle("-fx-text-fill: darkorange;");
+                    lblResumen.setStyle(Estilos.AVISO);
                 } else {
                     lblResumen.setStyle("");
                 }
@@ -255,10 +255,10 @@ public final class MovimientosView extends VBox {
                         + ": el stock pasará de " + p.getStockActual() + " a " + resultante;
                 if (resultante < 0) {
                     texto2 += "  (stock insuficiente)";
-                    lblResumen.setStyle("-fx-text-fill: red;");
+                    lblResumen.setStyle(Estilos.ERROR);
                 } else if (p.esStockBajo(resultante)) {
                     texto2 += "  (quedará en stock bajo; mínimo: " + p.getStockMinimo() + ")";
-                    lblResumen.setStyle("-fx-text-fill: darkorange;");
+                    lblResumen.setStyle(Estilos.AVISO);
                 }
                 lblResumen.setText(texto2);
             }

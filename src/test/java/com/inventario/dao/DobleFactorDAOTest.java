@@ -222,6 +222,39 @@ class DobleFactorDAOTest extends BaseTemporal {
         assertEquals(1, accesos("CUENTA_INACTIVA"));
     }
 
+    // Si la cuenta vence entre la contraseña y el código (medianoche), no entra
+    @Test
+    void unaCuentaVencidaEntreLosDosPasosNoEntra() throws SQLException {
+        activarAdmin();
+        assertTrue(usuarios.autenticar("admin", CLAVE).orElseThrow().faltaCodigo());
+        try (Connection conn = Database.getConnection(); Statement st = conn.createStatement()) {
+            st.executeUpdate("UPDATE usuarios SET vence_el = '2020-01-01' WHERE id = 1");
+        }
+        Instant despues = AHORA.plusSeconds(30);
+        assertTrue(usuarios.verificarSegundoFactor(1, codigo(clave, despues), despues).isEmpty());
+        assertEquals(1, accesos("CUENTA_INACTIVA"));
+        assertEquals(0, accesos("CORRECTO"));
+        assertEquals(1, numero("SELECT COUNT(*) FROM auditoria WHERE accion = ?", AccionAuditada.CUENTA_VENCIDA.name()));
+    }
+
+    // Los códigos equivocados también llevan la cuenta al tope de 100 fallos seguidos
+    @Test
+    void losCodigosEquivocadosTambienLleganAlTope() throws SQLException {
+        activarAdmin();
+        try (Connection conn = Database.getConnection(); Statement st = conn.createStatement()) {
+            st.executeUpdate("UPDATE usuarios SET fallos_seguidos = 99 WHERE id = 1");
+        }
+        Instant despues = AHORA.plusSeconds(60);
+        String malo = "000000".equals(codigo(clave, despues)) ? "111111" : "000000";
+        assertTrue(usuarios.verificarSegundoFactor(1, malo, despues).isEmpty());
+        assertEquals(1, accesos("BLOQUEO_ACTIVADO"));
+        assertEquals(0, numero("SELECT COUNT(*) FROM usuarios WHERE id = 1 AND bloqueado_hasta IS NOT NULL"));
+        // Ni el código correcto ni la contraseña correcta sirven
+        assertTrue(usuarios.verificarSegundoFactor(1, codigo(clave, despues), despues).isEmpty());
+        assertTrue(usuarios.autenticar("admin", CLAVE).isEmpty());
+        assertEquals(2, accesos("CUENTA_BLOQUEADA"));
+    }
+
     // --- Códigos de recuperación ---
 
     @Test
@@ -271,27 +304,48 @@ class DobleFactorDAOTest extends BaseTemporal {
 
     // --- Reinicio y cambio de rol ---
 
+    private static final String TEMPORAL = "contraseña temporal larga";
+
+    // Reiniciar también pone una contraseña temporal que debe cambiarse al entrar (antes de
+    // activar el doble factor de nuevo): la vieja, si estaba robada, ya no sirve
     @Test
     void otroAdministradorPuedeReiniciarlo() {
         activarAdmin();
         Usuario otro = new Usuario("otro_admin", Rol.ADMIN);
         usuarios.crear(otro, CLAVE, 1);
-        dobleFactor.reiniciar(1, otro.getId());
+        dobleFactor.reiniciar(1, TEMPORAL, otro.getId());
 
         assertFalse(dobleFactor.estaActivado(1));
         assertEquals(0, numero("SELECT COUNT(*) FROM codigos_recuperacion"));
         assertEquals(otro.getId(), numero("SELECT usuario_id FROM auditoria WHERE accion = ?",
                 AccionAuditada.DOBLE_FACTOR_REINICIADO.name()));
-        assertFalse(usuarios.autenticar("admin", CLAVE).orElseThrow().faltaCodigo());
+        assertEquals(otro.getId(), numero("SELECT usuario_id FROM auditoria WHERE accion = ? AND entidad_id = 1",
+                AccionAuditada.CONTRASENA_RESTABLECIDA.name()));
+        assertTrue(usuarios.autenticar("admin", CLAVE).isEmpty());
+        assertFalse(usuarios.autenticar("admin", TEMPORAL).orElseThrow().faltaCodigo());
+        assertTrue(usuarios.debeCambiarContrasena(1));
     }
 
     @Test
     void nadieReiniciaElSuyoPropioNiUnoQueNoExiste() {
         activarAdmin();
-        assertThrows(IllegalArgumentException.class, () -> dobleFactor.reiniciar(1, 1));
+        assertThrows(IllegalArgumentException.class, () -> dobleFactor.reiniciar(1, TEMPORAL, 1));
         Usuario otro = new Usuario("otro_admin", Rol.ADMIN);
         usuarios.crear(otro, CLAVE, 1);
-        assertThrows(IllegalStateException.class, () -> dobleFactor.reiniciar(otro.getId(), 1));
+        assertThrows(IllegalStateException.class, () -> dobleFactor.reiniciar(otro.getId(), TEMPORAL, 1));
+        assertTrue(dobleFactor.estaActivado(1));
+        // Sin doble factor tampoco cambia la contraseña (todo o nada)
+        assertTrue(usuarios.autenticar("otro_admin", CLAVE).isPresent());
+    }
+
+    // La contraseña temporal pasa por la política (y por las mismas reglas que al restablecer)
+    @Test
+    void laContrasenaTemporalDelReinicioDebeSerValida() {
+        activarAdmin();
+        Usuario otro = new Usuario("otro_admin", Rol.ADMIN);
+        usuarios.crear(otro, CLAVE, 1);
+        assertThrows(IllegalArgumentException.class, () -> dobleFactor.reiniciar(1, "corta", otro.getId()));
+        assertThrows(IllegalStateException.class, () -> dobleFactor.reiniciar(1, CLAVE, otro.getId()));
         assertTrue(dobleFactor.estaActivado(1));
     }
 
@@ -311,8 +365,177 @@ class DobleFactorDAOTest extends BaseTemporal {
     }
 
     @Test
-    void contrasenaCorrectaParaConfigurarDeNuevo() {
-        assertTrue(usuarios.contrasenaCorrecta(1, CLAVE));
-        assertFalse(usuarios.contrasenaCorrecta(1, "otra cosa"));
+    void contrasenaParaConfigurarDeNuevo() {
+        usuarios.confirmarContrasena(1, CLAVE);
+        assertThrows(ContrasenaIncorrectaException.class, () -> usuarios.confirmarContrasena(1, "otra cosa"));
+    }
+
+    // --- Pruebas que pidió la revisión de los pasos 4-6 ---
+
+    // M1: un código correcto reinicia los intentos (si no, los errores de varios días se sumarían
+    // y el ADMIN quedaría bloqueado)
+    @Test
+    void unCodigoCorrectoReiniciaLosIntentos() {
+        activarAdmin();
+        Instant despues = AHORA.plusSeconds(60);
+        String malo = "000000".equals(codigo(clave, despues)) ? "111111" : "000000";
+        for (int i = 0; i < 4; i++) {
+            assertTrue(usuarios.verificarSegundoFactor(1, malo, despues).isEmpty());
+        }
+        assertTrue(usuarios.verificarSegundoFactor(1, codigo(clave, despues), despues).isPresent());
+        assertEquals(0, numero("SELECT intentos_fallidos + fallos_seguidos FROM usuarios WHERE id = 1"));
+        Instant masTarde = despues.plusSeconds(60);
+        String maloDespues = "000000".equals(codigo(clave, masTarde)) ? "111111" : "000000";
+        assertTrue(usuarios.verificarSegundoFactor(1, maloDespues, masTarde).isEmpty());
+        assertEquals(0, accesos("BLOQUEO_ACTIVADO"));
+    }
+
+    // M2: la condición del UPDATE (la defensa si dos intentos llegan a la vez con el mismo código)
+    @Test
+    void unPasoYaUsadoNoSeConsumeDeNuevo() throws SQLException {
+        activarAdmin();   // totp_ultimo_paso = paso de AHORA
+        long usado = Totp.paso(AHORA);
+        try (Connection conn = Database.getConnection()) {
+            assertFalse(DobleFactorDAO.consumirPaso(conn, 1, usado));
+            assertFalse(DobleFactorDAO.consumirPaso(conn, 1, usado - 1));
+            assertTrue(DobleFactorDAO.consumirPaso(conn, 1, usado + 1));
+            assertFalse(DobleFactorDAO.consumirPaso(conn, 1, usado + 1));   // el segundo de dos a la vez
+        }
+        assertEquals(usado + 1, numero("SELECT totp_ultimo_paso FROM usuarios WHERE id = 1"));
+    }
+
+    // M3: lo mismo con un código de recuperación (un solo uso aunque lleguen dos a la vez)
+    @Test
+    void unCodigoDeRecuperacionNoSeMarcaDosVeces() throws SQLException {
+        activarAdmin();
+        int fila = numero("SELECT MIN(id) FROM codigos_recuperacion");
+        try (Connection conn = Database.getConnection()) {
+            assertTrue(DobleFactorDAO.marcarCodigoUsado(conn, fila));
+            assertFalse(DobleFactorDAO.marcarCodigoUsado(conn, fila));
+        }
+        assertEquals(9, dobleFactor.codigosSinUsar(1));
+    }
+
+    // Y con dos hilos de verdad: con el mismo código, como mucho uno entra
+    @Test
+    void dosIntentosALaVezConElMismoCodigoSoloUnoEntra() throws Exception {
+        activarAdmin();
+        Instant despues = AHORA.plusSeconds(30);
+        String mismo = codigo(clave, despues);
+        java.util.concurrent.CyclicBarrier largada = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.ExecutorService hilos = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<Boolean> intento = () -> {
+                largada.await();
+                try {
+                    return usuarios.verificarSegundoFactor(1, mismo, despues).isPresent();
+                } catch (CodigoYaUsadoException | IllegalStateException e) {
+                    return false;
+                } catch (RuntimeException e) {
+                    return false;   // la base ocupada por el otro intento: tampoco entra
+                }
+            };
+            List<java.util.concurrent.Future<Boolean>> r = hilos.invokeAll(List.of(intento, intento));
+            int entraron = 0;
+            for (java.util.concurrent.Future<Boolean> f : r) {
+                entraron += f.get() ? 1 : 0;
+            }
+            assertTrue(entraron <= 1, "entraron " + entraron);
+        } finally {
+            hilos.shutdownNow();
+        }
+    }
+
+    // Atomicidad: si la auditoría falla, el cambio del doble factor se deshace entero
+    private static void hacerFallarLaAuditoria() throws SQLException {
+        try (Connection conn = Database.getConnection(); Statement st = conn.createStatement()) {
+            st.executeUpdate("CREATE TRIGGER falla_auditoria BEFORE INSERT ON auditoria "
+                    + "BEGIN SELECT RAISE(ABORT, 'auditoría caída (prueba)'); END");
+        }
+    }
+
+    @Test
+    void siLaAuditoriaFallaNoSeActiva() throws SQLException {
+        hacerFallarLaAuditoria();
+        assertThrows(RuntimeException.class, () -> dobleFactor.activar(1, clave, codigo(clave, AHORA), AHORA));
+        assertFalse(dobleFactor.estaActivado(1));
+        assertEquals(0, numero("SELECT COUNT(*) FROM codigos_recuperacion"));
+    }
+
+    @Test
+    void siLaAuditoriaFallaNoSeReinicia() throws SQLException {
+        activarAdmin();
+        Usuario otro = new Usuario("otro_admin", Rol.ADMIN);
+        usuarios.crear(otro, CLAVE, 1);
+        hacerFallarLaAuditoria();
+        assertThrows(RuntimeException.class, () -> dobleFactor.reiniciar(1, TEMPORAL, otro.getId()));
+        assertTrue(dobleFactor.estaActivado(1));
+        assertEquals(10, dobleFactor.codigosSinUsar(1));
+        assertEquals(0, numero("SELECT debe_cambiar_contrasena FROM usuarios WHERE id = 1"));
+        usuarios.confirmarContrasena(1, CLAVE);   // la contraseña sigue siendo la de antes
+    }
+
+    @Test
+    void siLaAuditoriaFallaElCodigoDeRecuperacionNoSeGasta() throws SQLException {
+        List<String> codigos = activarAdmin();
+        hacerFallarLaAuditoria();
+        assertThrows(RuntimeException.class, () -> usuarios.verificarSegundoFactor(1, codigos.get(0), AHORA));
+        assertEquals(10, dobleFactor.codigosSinUsar(1));
+        assertEquals(0, accesos("CORRECTO"));
+    }
+
+    // Ningún secreto del doble factor (clave, códigos, prefijos, contraseña temporal) llega al
+    // registro de errores ni al registro de accesos
+    @Test
+    void ningunSecretoDelDobleFactorLlegaAlRegistroNiALosAccesos() {
+        List<String> mensajes = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.logging.Handler captura = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord r) {
+                mensajes.add(new java.util.logging.SimpleFormatter().format(r));
+            }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        java.util.logging.Logger raiz = java.util.logging.Logger.getLogger("");
+        java.util.logging.Level nivelAnterior = raiz.getLevel();
+        raiz.addHandler(captura);
+        raiz.setLevel(java.util.logging.Level.ALL);
+        try {
+            List<String> codigos = activarAdmin();
+            Instant despues = AHORA.plusSeconds(30);
+            String totp = codigo(clave, despues);
+            usuarios.autenticar("admin", CLAVE);
+            usuarios.verificarSegundoFactor(1, "000000".equals(totp) ? "111111" : "000000", despues);
+            usuarios.verificarSegundoFactor(1, codigos.get(0), despues);
+            usuarios.verificarSegundoFactor(1, codigos.get(1).substring(0, 4) + "ZZZZZZZZZZZZZZZZ", despues);
+            usuarios.verificarSegundoFactor(1, totp, despues);
+            try {
+                usuarios.verificarSegundoFactor(1, totp, despues);   // repetido
+            } catch (CodigoYaUsadoException e) {
+                // esperado
+            }
+            Usuario otro = new Usuario("otro_admin", Rol.ADMIN);
+            usuarios.crear(otro, CLAVE, 1);
+            dobleFactor.reiniciar(1, TEMPORAL, otro.getId());
+
+            String claveBase32 = Totp.base32(clave);
+            List<String> secretos = new java.util.ArrayList<>(List.of(claveBase32, claveBase32.substring(0, 8),
+                    Totp.base32EnGrupos(clave), totp, TEMPORAL, CLAVE));
+            for (String c : codigos) {
+                secretos.add(c);
+                secretos.add(CodigosRecuperacion.conGuiones(c));
+                secretos.add(CodigosRecuperacion.prefijo(c));
+            }
+            String registro = String.join("\n", mensajes);
+            for (String s : secretos) {
+                assertFalse(registro.contains(s), "en el registro de errores: " + s);
+                assertEquals(0, numero("SELECT COUNT(*) FROM registro_accesos WHERE instr(usuario_intentado, ?) > 0 "
+                        + "OR instr(resultado, ?) > 0 OR instr(fecha, ?) > 0", s, s, s), "en los accesos: " + s);
+            }
+        } finally {
+            raiz.removeHandler(captura);
+            raiz.setLevel(nivelAnterior);
+        }
     }
 }

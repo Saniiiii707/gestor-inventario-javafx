@@ -14,12 +14,14 @@ public class CambiarContrasenaController {
     private final CambiarContrasenaView vista;
     private final Usuario sesion;
     private final Runnable alTerminar;   // qué hacer después de cambiarla (lo decide App)
+    private final Runnable alBloquearse; // demasiadas contraseñas equivocadas: App cierra la sesión
 
     public CambiarContrasenaController(CambiarContrasenaView vista, Usuario sesion, boolean obligatorio,
-                                       Runnable alTerminar, Runnable alCancelar) {
+                                       Runnable alTerminar, Runnable alCancelar, Runnable alBloquearse) {
         this.vista = vista;
         this.sesion = sesion;
         this.alTerminar = alTerminar;
+        this.alBloquearse = alBloquearse;
         vista.setModoObligatorio(obligatorio);
         vista.setReglas(new ConfiguracionDAO().leer().describirPolitica());
         vista.setOnCambiar(this::cambiar);
@@ -44,6 +46,11 @@ public class CambiarContrasenaController {
             Mensajes.mostrar(Alert.AlertType.INFORMATION, "Tu contraseña se cambió correctamente.");
             alTerminar.run();
         } catch (ContrasenaIncorrectaException ex) {
+            // Cuenta como intento fallido; si con él se bloqueó la cuenta, se cierra la sesión
+            if (ex.isCuentaBloqueada()) {
+                alBloquearse.run();
+                return;
+            }
             Mensajes.mostrar(Alert.AlertType.WARNING, ex.getMessage());
             vista.limpiarActual();
         } catch (IllegalArgumentException | IllegalStateException ex) {

@@ -95,8 +95,25 @@ public class Validaciones {
             throw new IllegalArgumentException(
                 "Esa contraseña es muy común y está en la lista de contraseñas prohibidas. Elige otra.");
         }
+        // Palabras del contexto (NIST SP 800-63B-4 pide incluir en la comparación las propias del
+        // servicio y el nombre de usuario): se rechaza contenerlas, no solo ser iguales.
+        // Sin distinguir mayúsculas ni tildes. El nombre de usuario tiene al menos 3 caracteres.
+        String normalizada = normalizarNombre(texto);
+        if (username != null && normalizada.contains(normalizarNombre(username))) {
+            throw new IllegalArgumentException("La contraseña no puede contener el nombre de usuario.");
+        }
+        if (normalizada.contains(PALABRA_DE_LA_APP)) {
+            throw new IllegalArgumentException("La contraseña no puede contener la palabra \"inventario\".");
+        }
+        if (normalizada.codePoints().distinct().count() == 1) {
+            throw new IllegalArgumentException(
+                "La contraseña no puede ser un mismo carácter repetido (por ejemplo, aaaaaaaaaaaaaaa).");
+        }
         return texto;
     }
+
+    // La palabra propia de la app (su nombre es "Gestor de inventario"), ya normalizada
+    private static final String PALABRA_DE_LA_APP = "inventario";
 
     // Símbolo: lo que no es letra, número ni espacio
     private static boolean esSimbolo(int c) {
