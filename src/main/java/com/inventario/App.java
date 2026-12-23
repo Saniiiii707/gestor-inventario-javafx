@@ -469,8 +469,8 @@ public class App extends Application {
         // Productos y Movimientos: todos
         ProductosView productosView = new ProductosView();
         MovimientosView movimientosView = new MovimientosView();
-        ProductosController productosController = new ProductosController(productosView, usuario);
-        MovimientosController movimientosController = new MovimientosController(movimientosView, usuario);
+        ProductosController productosController = new ProductosController(productosView, usuario, sesiones);
+        MovimientosController movimientosController = new MovimientosController(movimientosView, usuario, sesiones);
 
         Tab tabProductos = new Tab("Productos", productosView);
         Tab tabMovimientos = new Tab("Movimientos", movimientosView);

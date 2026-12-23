@@ -28,6 +28,11 @@ import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.util.StringConverter;
+import java.nio.file.Path;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.MenuItem;
 
 public final class ProductosView extends VBox {
 
@@ -42,6 +47,10 @@ public final class ProductosView extends VBox {
     private final FilteredList<Producto> productosFiltrados = new FilteredList<>(productos);
     private final SortedList<Producto> productosOrdenados = new SortedList<>(productosFiltrados);
     private final Button btnExportar = ExportarCsv.crearBoton();   // solo ADMIN (lo decide el controlador)
+    // Reportes PDF: solo ADMIN (lo decide el controlador, que también vuelve a comprobarlo)
+    private final MenuItem itemStockActual = new MenuItem("Stock actual");
+    private final MenuItem itemStockBajo = new MenuItem("Stock bajo");
+    private final MenuButton btnReportePdf = new MenuButton("Reporte PDF", null, itemStockActual, itemStockBajo);
     private final TableView<Producto> tabla = new TableView<>(productosOrdenados);
     private final TextField campoFiltro = new TextField();
     private final CheckBox chkStockBajo = new CheckBox("Solo stock bajo");
@@ -185,7 +194,7 @@ public final class ProductosView extends VBox {
         HBox botones = new HBox(10, btnAgregar, btnActualizar, btnEliminar, btnLimpiar);
 
         formulario.getChildren().addAll(fila1, fila2, botones);
-        HBox filaFiltros = new HBox(10, campoFiltro, chkStockBajo, btnExportar);
+        HBox filaFiltros = new HBox(10, campoFiltro, chkStockBajo, btnExportar, btnReportePdf);
         filaFiltros.setAlignment(Pos.CENTER_LEFT);
         getChildren().addAll(lblAlerta, formulario, filaFiltros, tabla);
     }
@@ -266,8 +275,22 @@ public final class ProductosView extends VBox {
     public void setOnExportar(Runnable accion) { btnExportar.setOnAction(e -> accion.run()); }
 
     // Guarda las filas visibles en un CSV (el controlador ya comprobó el permiso).
-    // Devuelve qué se exportó, para la auditoría, o null si no se exportó nada.
-    public String exportarCsv() { return ExportarCsv.exportar(tabla, "productos"); }
+    // alGuardar recibe qué se exportó, para la auditoría, apenas se guarda el archivo.
+    public void exportarCsv(BooleanSupplier sigueLaSesion, Consumer<String> alGuardar) {
+        ExportarCsv.exportar(tabla, "productos", sigueLaSesion, alGuardar);
+    }
+
+    public void setReportesVisible(boolean visible) {
+        btnReportePdf.setVisible(visible);
+        btnReportePdf.setManaged(visible);
+    }
+
+    public void setOnReporteStockActual(Runnable accion) { itemStockActual.setOnAction(e -> accion.run()); }
+
+    public void setOnReporteStockBajo(Runnable accion) { itemStockBajo.setOnAction(e -> accion.run()); }
+
+    // Diálogo "Guardar como" del PDF; null si se canceló
+    public Path elegirArchivoPdf(String nombreSugerido) { return ElegirArchivoPdf.elegir(tabla, nombreSugerido); }
 
 
     // Solo lectura: oculta el formulario sin dejar el hueco; la tabla y la alerta siguen visibles

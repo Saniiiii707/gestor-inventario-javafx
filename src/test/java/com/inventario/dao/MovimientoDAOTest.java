@@ -5,9 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.inventario.modelo.Categoria;
 import com.inventario.modelo.Movimiento;
+import com.inventario.modelo.MovimientoReporte;
+import com.inventario.modelo.RangoFechas;
 import com.inventario.modelo.Producto;
 import com.inventario.modelo.TipoMovimiento;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.time.LocalDate;
+import java.util.List;
 import java.sql.SQLException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -170,5 +175,67 @@ class MovimientoDAOTest extends BaseTemporal {
                 """, producto);
         assertEquals(18, stock());
         assertEquals(stock(), reconstruido);
+    }
+
+    // --- Reporte PDF por rango de fechas ---
+
+    private void cambiarFechaDelUltimo(String fecha) {
+        try (Connection conn = Database.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE movimientos SET fecha = ? WHERE id = (SELECT MAX(id) FROM movimientos)")) {
+            ps.setString(1, fecha);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    @Test
+    void reporteIncluyeLosDosDiasLimiteEnteros() {
+        entrada(1);
+        cambiarFechaDelUltimo("2026-11-30 23:59:59");   // el día anterior: no entra
+        entrada(2);
+        cambiarFechaDelUltimo("2026-12-01 00:00:00");   // primer instante del "desde"
+        entrada(3);
+        cambiarFechaDelUltimo("2026-12-31 23:59:59");   // último instante del "hasta"
+        entrada(4);
+        cambiarFechaDelUltimo("2027-01-01 00:00:00");   // el día siguiente: no entra
+
+        List<MovimientoReporte> filas = dao.listarParaReporte(
+                new RangoFechas(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31)));
+        assertEquals(List.of(2, 3), filas.stream().map(MovimientoReporte::cantidad).toList());
+        assertEquals("2026-12-01 00:00:00", filas.get(0).fecha());
+        assertEquals("Agua", filas.get(0).producto());
+        assertEquals("admin", filas.get(0).usuario());
+    }
+
+    @Test
+    void reporteDeUnSoloDiaYOrdenadoPorFecha() {
+        entrada(5);
+        cambiarFechaDelUltimo("2026-12-10 18:00:00");
+        entrada(6);
+        cambiarFechaDelUltimo("2026-12-10 08:00:00");
+        List<MovimientoReporte> filas = dao.listarParaReporte(
+                new RangoFechas(LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 10)));
+        assertEquals(List.of(6, 5), filas.stream().map(MovimientoReporte::cantidad).toList());
+    }
+
+    @Test
+    void reporteDaLasSalidasEnNegativoYLosAjustesConSuSigno() {
+        entrada(10);
+        dao.registrar(new Movimiento(producto, USUARIO, TipoMovimiento.SALIDA, 4, null));
+        dao.registrarAjuste(producto, USUARIO, 5, 6, "rotura");
+        LocalDate hoy = LocalDate.now();
+        List<MovimientoReporte> filas = dao.listarParaReporte(new RangoFechas(hoy, hoy));
+        assertEquals(List.of(10, -4, -1), filas.stream().map(MovimientoReporte::cantidad).toList());
+        assertEquals(TipoMovimiento.AJUSTE, filas.get(2).tipo());
+        assertEquals("rotura", filas.get(2).descripcion());
+    }
+
+    @Test
+    void reporteSinMovimientosEnElRango() {
+        entrada(1);
+        assertEquals(List.of(), dao.listarParaReporte(
+                new RangoFechas(LocalDate.of(2000, 1, 1), LocalDate.of(2000, 12, 31))));
     }
 }

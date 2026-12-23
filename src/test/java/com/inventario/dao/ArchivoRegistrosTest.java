@@ -86,9 +86,9 @@ class ArchivoRegistrosTest extends BaseTemporal {
 
         // El archivo: BOM, encabezado y las dos filas, separadas por ";"
         String contenido = Files.readString(accesos.archivo(), StandardCharsets.UTF_8);
-        assertTrue(contenido.startsWith("\uFEFFid;fecha;usuario_intentado;usuario_id;resultado\r\n"));
+        assertTrue(contenido.startsWith("\uFEFF\"id\";\"fecha\";\"usuario_intentado\";\"usuario_id\";\"resultado\"\r\n"));
         assertEquals(3, contenido.split("\r\n").length);
-        assertTrue(contenido.contains("2026-10-05 09:00:00;ana;1;CORRECTO"));
+        assertTrue(contenido.contains(";\"2026-10-05 09:00:00\";\"ana\";1;\"CORRECTO\"\r\n"));
         assertFalse(contenido.contains("2026-12-01"));
 
         // La SHA-256 corresponde al archivo y queda en la auditoría
@@ -137,7 +137,7 @@ class ArchivoRegistrosTest extends BaseTemporal {
         ArchivoRegistros.Resultado r = ArchivoRegistros.archivar(archivo(), Rotacion.MENSUAL, AHORA).get(0);
         assertEquals(3, r.filas());
         String contenido = Files.readString(r.archivo(), StandardCharsets.UTF_8);
-        assertTrue(contenido.contains(";dos;"));   // se exportó, por eso se borró
+        assertTrue(contenido.contains(";\"dos\";"));   // se exportó, por eso se borró
         assertEquals(1, numero("SELECT COUNT(*) FROM registro_accesos"));
         assertEquals("cuatro", texto("SELECT usuario_intentado FROM registro_accesos"));
     }

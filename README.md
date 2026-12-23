@@ -15,6 +15,7 @@ Aplicación de escritorio para controlar el inventario de pequeñas y medianas e
 - **Maven**
 - **BCrypt** (at.favre.lib) para las contraseñas
 - **ZXing core 3.5.4** (com.google.zxing) para el código QR del doble factor
+- **OpenPDF 3.0.8** (com.github.librepdf, MPL 2.0) para los reportes PDF, con la fuente **Liberation Sans** incrustada (SIL OFL 1.1)
 
 ## Funcionalidades
 
@@ -25,6 +26,7 @@ Aplicación de escritorio para controlar el inventario de pequeñas y medianas e
 - **Alertas de stock bajo:** filas resaltadas y contador en la pantalla de productos; resumen en vivo antes de registrar un movimiento.
 - **Búsqueda y filtros:** buscadores en los desplegables y filtros en las tablas que no distinguen mayúsculas ni tildes ("cafe" encuentra "Café"). Productos por nombre, categoría o solo los de stock bajo; movimientos por rango de fechas, producto y tipo.
 - **Exportación a CSV (solo ADMIN):** las tablas de productos y movimientos se exportan con sus filtros, listas para abrir en Excel.
+- **Reportes PDF (solo ADMIN):** stock actual, stock bajo y movimientos por rango de fechas, con fecha de emisión, quién lo generó, filtros y "Página X de Y". La fuente va incrustada (Liberation Sans, Unicode), así que se ven bien ẽ ĩ ũ ỹ g̃ y ₲; un carácter que la fuente no tenga aparece como "?" y se avisa. El archivo se escribe en un temporal y se renombra: nunca queda un PDF a medias. Cada reporte queda en la auditoría.
 - **Usuarios y roles:** inicio de sesión, roles ADMIN y VENDEDOR, gestión de usuarios (crear, cambiar rol, fecha de vencimiento, desactivar y restablecer contraseña), cambio de la propia contraseña y cierre de sesión.
 - **Parámetros de seguridad (ADMIN):** política de contraseñas, minutos de inactividad antes de cerrar la sesión y cada cuánto se archivan los registros.
 - **Doble factor para administradores:** además de la contraseña, un código de 6 dígitos de una app de autenticación (Google Authenticator, Aegis, Microsoft Authenticator...) y 10 códigos de recuperación de un solo uso.
@@ -140,11 +142,11 @@ Si existe un `inventario.db` en la carpeta desde donde se ejecuta la app (de ver
 - [x] Doble factor (TOTP) para administradores
 - [x] Búsqueda y filtros
 - [x] Exportación a CSV (compatible con Excel)
-- [ ] Reportes en PDF
+- [x] Reportes en PDF
 - [x] Registro de errores y copias de seguridad
 - [x] Pruebas con JUnit
 - [ ] Instaladores para Linux y Windows
 
 ## Licencia
 
-Este proyecto se distribuye bajo la licencia [Apache 2.0](LICENSE). Los avisos de los componentes de terceros (JavaFX, sqlite-jdbc, BCrypt y Bytes) están en [NOTICE](NOTICE).
+Este proyecto se distribuye bajo la licencia [Apache 2.0](LICENSE). Los avisos de los componentes de terceros (JavaFX, sqlite-jdbc, BCrypt, Bytes, ZXing, OpenPDF y la fuente Liberation Sans) están en [NOTICE](NOTICE); el texto completo de la licencia de la fuente (SIL OFL 1.1) está en [licencias/OFL-1.1-LiberationSans.txt](licencias/OFL-1.1-LiberationSans.txt).

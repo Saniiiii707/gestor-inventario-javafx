@@ -25,6 +25,7 @@ public enum AccionAuditada {
     PRECIO_CAMBIADO("Precio cambiado"),
     COPIA_SEGURIDAD_MANUAL("Copia de seguridad manual"),
     EXPORTACION_CSV("Exportación a CSV"),
+    REPORTE_PDF("Reporte PDF"),
     SESION_CERRADA("Sesión cerrada"),
     SESION_EXPIRADA("Sesión cerrada por inactividad"),
     REGISTROS_ARCHIVADOS("Registros archivados"),

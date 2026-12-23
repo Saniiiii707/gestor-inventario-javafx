@@ -57,6 +57,14 @@
             <artifactId>core</artifactId>
             <version>3.5.4</version>
         </dependency>
+        <!-- Paso 7: reportes PDF. Versión fija: la 4.x exige Java 25 y antes de la 3.0.7 faltan
+             arreglos de seguridad. Sin openpdf-html ni dependencias opcionales.
+             SHA-1 del jar verificado con Maven Central: c8149843d79280697347d6f3ef9c6e231f119b35 -->
+        <dependency>
+            <groupId>com.github.librepdf</groupId>
+            <artifactId>openpdf</artifactId>
+            <version>3.0.8</version>
+        </dependency>
         <!-- Solo para las pruebas: no entra en el programa final -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

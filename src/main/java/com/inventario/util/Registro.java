@@ -1,12 +1,13 @@
 package com.inventario.util;
 
 import java.io.IOException;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 import java.util.logging.FileHandler;
 import java.util.logging.Formatter;
 import java.util.logging.Level;
@@ -61,7 +62,8 @@ public final class Registro {
     }
 
     // Una línea por registro: fecha, nivel, origen y mensaje; debajo, la traza si hay excepción
-    private static final class Formato extends Formatter {
+    // (de paquete y no privada, para probarla)
+    static final class Formato extends Formatter {
         private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
         @Override
@@ -73,11 +75,47 @@ public final class Registro {
                     .append(": ").append(formatMessage(registro))
                     .append(System.lineSeparator());
             if (registro.getThrown() != null) {
-                StringWriter traza = new StringWriter();
-                registro.getThrown().printStackTrace(new PrintWriter(traza));
-                linea.append(traza);
+                escribirTraza(linea, registro.getThrown(), "", "", new StackTraceElement[0],
+                        Collections.newSetFromMap(new IdentityHashMap<>()));
             }
             return linea.toString();
+        }
+
+        // La misma traza que printStackTrace, pero con el texto de cada excepción (la principal, las
+        // suprimidas y las causas) pasado por limpiar: ese texto puede traer una ruta elegida por el
+        // usuario, y un salto de línea en ella parecería otra línea del registro.
+        // previos: las llamadas de la excepción que contiene a esta (las que coinciden al final se
+        // resumen en "... n more"). vistas: evita un bucle si una causa apunta a otra anterior.
+        private static void escribirTraza(StringBuilder linea, Throwable error, String sangria, String titulo,
+                                          StackTraceElement[] previos, Set<Throwable> vistas) {
+            linea.append(sangria).append(titulo);
+            if (!vistas.add(error)) {
+                linea.append("[CIRCULAR REFERENCE: ").append(limpiar(error)).append(']')
+                        .append(System.lineSeparator());
+                return;
+            }
+            linea.append(limpiar(error)).append(System.lineSeparator());
+
+            StackTraceElement[] llamadas = error.getStackTrace();
+            int propias = llamadas.length;
+            int otras = previos.length;
+            while (propias > 0 && otras > 0 && llamadas[propias - 1].equals(previos[otras - 1])) {
+                propias--;
+                otras--;
+            }
+            for (int i = 0; i < propias; i++) {
+                linea.append(sangria).append("\tat ").append(llamadas[i]).append(System.lineSeparator());
+            }
+            if (propias < llamadas.length) {
+                linea.append(sangria).append("\t... ").append(llamadas.length - propias).append(" more")
+                        .append(System.lineSeparator());
+            }
+            for (Throwable suprimida : error.getSuppressed()) {
+                escribirTraza(linea, suprimida, sangria + "\t", "Suppressed: ", llamadas, vistas);
+            }
+            if (error.getCause() != null) {
+                escribirTraza(linea, error.getCause(), sangria, "Caused by: ", llamadas, vistas);
+            }
         }
     }
 }

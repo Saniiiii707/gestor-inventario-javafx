@@ -5,6 +5,10 @@ import com.inventario.modelo.Producto;
 import com.inventario.modelo.TipoMovimiento;
 import com.inventario.util.Validaciones;
 import java.time.LocalDate;
+import java.nio.file.Path;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import com.inventario.modelo.RangoFechas;
 import java.util.List;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -19,6 +23,7 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
@@ -32,6 +37,7 @@ public final class MovimientosView extends VBox {
     private final FilteredList<Movimiento> movimientosFiltrados = new FilteredList<>(movimientos);
     private final SortedList<Movimiento> movimientosOrdenados = new SortedList<>(movimientosFiltrados);
     private final Button btnExportar = ExportarCsv.crearBoton();   // solo ADMIN (lo decide el controlador)
+    private final Button btnReportePdf = new Button("Reporte PDF");  // solo ADMIN (lo decide el controlador)
     private final TableView<Movimiento> tabla = new TableView<>(movimientosOrdenados);
     private final DatePicker filtroDesde = new DatePicker();
     private final DatePicker filtroHasta = new DatePicker();
@@ -126,8 +132,10 @@ public final class MovimientosView extends VBox {
 
         HBox filaDatos = new HBox(10, buscarProducto, comboProducto, comboTipo, campoCantidad);
         HBox filaDescripcion = new HBox(10, campoDescripcion, btnRegistrar);
-        HBox filaFiltros = new HBox(10, filtroDesde, filtroHasta, filtroProducto, filtroTipo, btnQuitarFiltros,
-                btnExportar);
+        // Si la ventana es angosta, los filtros y los botones pasan a la línea de abajo en vez de
+        // cortarse (FlowPane, como en Auditoría)
+        FlowPane filaFiltros = new FlowPane(10, 8, filtroDesde, filtroHasta, filtroProducto, filtroTipo, btnQuitarFiltros,
+                btnExportar, btnReportePdf);
         getChildren().addAll(filaDatos, lblResumen, filaDescripcion, filaFiltros, tabla);
     }
 
@@ -141,8 +149,26 @@ public final class MovimientosView extends VBox {
     public void setOnExportar(Runnable accion) { btnExportar.setOnAction(e -> accion.run()); }
 
     // Guarda las filas visibles en un CSV (el controlador ya comprobó el permiso).
-    // Devuelve qué se exportó, para la auditoría, o null si no se exportó nada.
-    public String exportarCsv() { return ExportarCsv.exportar(tabla, "movimientos"); }
+    // alGuardar recibe qué se exportó, para la auditoría, apenas se guarda el archivo.
+    public void exportarCsv(BooleanSupplier sigueLaSesion, Consumer<String> alGuardar) {
+        ExportarCsv.exportar(tabla, "movimientos", sigueLaSesion, alGuardar);
+    }
+
+    public void setReportesVisible(boolean visible) {
+        btnReportePdf.setVisible(visible);
+        btnReportePdf.setManaged(visible);
+    }
+
+    public void setOnReportePdf(Runnable accion) { btnReportePdf.setOnAction(e -> accion.run()); }
+
+    // Pide el rango del reporte; propone uno a partir de los filtros. null si se canceló
+    public RangoFechas pedirRangoReporte() {
+        return PedirRangoFechas.pedir(
+                RangoFechas.sugerido(filtroDesde.getValue(), filtroHasta.getValue(), LocalDate.now()));
+    }
+
+    // Diálogo "Guardar como" del PDF; null si se canceló
+    public Path elegirArchivoPdf(String nombreSugerido) { return ElegirArchivoPdf.elegir(tabla, nombreSugerido); }
 
     // Tipos que se ofrecen en el desplegable (según los permisos de quien inició sesión)
     public void setTiposPermitidos(List<TipoMovimiento> tipos) {

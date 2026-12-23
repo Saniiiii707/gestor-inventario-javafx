@@ -12,6 +12,7 @@ import java.util.List;
 import javafx.scene.control.Alert;
 import com.inventario.modelo.Usuario;
 import com.inventario.util.Moneda;
+import com.inventario.util.ReportesInventario;
 
 public final class ProductosController {
 
@@ -20,16 +21,21 @@ public final class ProductosController {
     private final ProveedorDAO proveedorDAO = new ProveedorDAO();
     private final ProductosView vista;
     private final Usuario usuario;
+    private final Sesiones sesiones;
 
-    public ProductosController(ProductosView vista, Usuario usuario) {
+    public ProductosController(ProductosView vista, Usuario usuario, Sesiones sesiones) {
         this.vista = vista;
         this.usuario = usuario;
+        this.sesiones = sesiones;
         vista.setSoloLectura(!usuario.puedeEditarCatalogo());
         vista.setOnAgregar(this::agregar);
         vista.setOnActualizar(this::actualizar);
         vista.setOnEliminar(this::eliminar);
         vista.setExportarVisible(usuario.puedeExportar());
         vista.setOnExportar(this::exportar);
+        vista.setReportesVisible(usuario.puedeExportar());
+        vista.setOnReporteStockActual(() -> reportePdf(false));
+        vista.setOnReporteStockBajo(() -> reportePdf(true));
         recargar();
     }
 
@@ -48,10 +54,23 @@ public final class ProductosController {
             Mensajes.mostrar(Alert.AlertType.WARNING, "No tienes permiso para exportar.");
             return;
         }
-        String exportado = vista.exportarCsv();
-        if (exportado != null) {
-            Auditar.accion(usuario, AccionAuditada.EXPORTACION_CSV, exportado);
+        int sesion = sesiones.actual();
+        vista.exportarCsv(() -> sesiones.sigue(sesion),
+                exportado -> Auditar.accion(usuario, AccionAuditada.EXPORTACION_CSV, exportado));
+    }
+
+    // Reporte PDF de stock actual o de stock bajo, con los datos de la base en ese momento (no las
+    // filas filtradas de la tabla)
+    private void reportePdf(boolean soloStockBajo) {
+        if (!GenerarReportePdf.tienePermiso(usuario)) {
+            return;
         }
+        int sesion = sesiones.actual();
+        GenerarReportePdf.generar(usuario, sesiones, sesion,
+                () -> vista.elegirArchivoPdf(soloStockBajo ? "stock-bajo" : "stock-actual"),
+                ahora -> soloStockBajo
+                        ? ReportesInventario.stockBajo(productoDAO.listar(), usuario.getUsername(), ahora)
+                        : ReportesInventario.stockActual(productoDAO.listar(), usuario.getUsername(), ahora));
     }
 
     // Aunque la vista oculte el formulario, se vuelve a comprobar aquí

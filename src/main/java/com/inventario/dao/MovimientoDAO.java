@@ -1,7 +1,9 @@
 package com.inventario.dao;
 
 import com.inventario.modelo.Movimiento;
+import com.inventario.modelo.MovimientoReporte;
 import com.inventario.modelo.Producto;
+import com.inventario.modelo.RangoFechas;
 import com.inventario.modelo.TipoMovimiento;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -189,6 +191,43 @@ public class MovimientoDAO {
             }
         } catch (SQLException e) {
             throw new RuntimeException("Error al listar los movimientos", e);
+        }
+        return movimientos;
+    }
+
+    // Para el reporte PDF: los movimientos entre dos fechas, las dos incluidas, del más viejo al más
+    // nuevo. Se compara solo la parte de la fecha ("AAAA-MM-DD"): así el último día entra entero
+    // hasta las 23:59:59 y no hace falta calcular el día siguiente. La cantidad sale con el signo
+    // de su efecto sobre el stock (las salidas, negativas).
+    public List<MovimientoReporte> listarParaReporte(RangoFechas rango) {
+        String sql = """
+            SELECT m.fecha, p.nombre AS producto, m.tipo, m.cantidad, u.username, m.descripcion
+            FROM movimientos m
+            JOIN productos p ON p.id = m.producto_id
+            LEFT JOIN usuarios u ON u.id = m.usuario_id
+            WHERE substr(m.fecha, 1, 10) BETWEEN ? AND ?
+            ORDER BY m.fecha, m.id
+            """;
+        List<MovimientoReporte> movimientos = new ArrayList<>();
+        try (Connection conn = Database.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, rango.desde().toString());
+            ps.setString(2, rango.hasta().toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    TipoMovimiento tipo = TipoMovimiento.valueOf(rs.getString("tipo"));
+                    int cantidad = rs.getInt("cantidad");
+                    movimientos.add(new MovimientoReporte(
+                        rs.getString("fecha"),
+                        rs.getString("producto"),
+                        tipo,
+                        tipo == TipoMovimiento.SALIDA ? -cantidad : cantidad,
+                        rs.getString("username"),
+                        rs.getString("descripcion")));
+                }
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al listar los movimientos del reporte", e);
         }
         return movimientos;
     }

@@ -1,14 +1,154 @@
 package com.inventario.vista;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.IntFunction;
+import java.util.stream.Stream;
+import javafx.scene.control.Alert;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// Solo prueba celda(), que no necesita abrir ninguna ventana de JavaFX
+// Prueba celda(), escribir() y el recorrido de exportar() con diálogos simulados: no necesitan abrir ninguna ventana de JavaFX
 class ExportarCsvTest {
+
+    // Lo que pasó, en orden: así se comprueba que la auditoría va antes del aviso
+    private final List<String> hechos = new ArrayList<>();
+    private boolean sigueLaSesion = true;
+    private boolean confirma = true;
+
+    private void exportar(File elegido, int filas) {
+        exportar(elegido, filas, i -> List.of("fila " + i));
+    }
+
+    private void exportar(File elegido, int filas, IntFunction<List<?>> fila) {
+        ExportarCsv.Dialogos dialogos = new ExportarCsv.Dialogos() {
+            @Override
+            public File elegirArchivo() {
+                hechos.add("elegir");
+                return elegido;
+            }
+
+            @Override
+            public boolean confirmar(String mensaje) {
+                hechos.add("confirmar");
+                return confirma;
+            }
+
+            @Override
+            public void avisar(Alert.AlertType tipo, String mensaje) {
+                hechos.add(tipo.name());
+            }
+        };
+        ExportarCsv.exportar(new ExportarCsv.Contenido("productos", List.of("Nombre"), filas, fila), dialogos,
+                () -> sigueLaSesion,
+                detalle -> hechos.add("auditar (existe: " + elegido.exists() + ") " + detalle));
+    }
+
+    // --- exportar(): sesión, auditoría y avisos ---
+
+    @Test
+    void seAuditaApenasSeGuardaYAntesDelAviso() {
+        File destino = carpeta.resolve("p.csv").toFile();
+        exportar(destino, 2);
+        assertEquals(List.of("elegir",
+                "auditar (existe: true) tabla: productos; filas: 2; archivo: " + destino.getAbsolutePath(),
+                "INFORMATION"), hechos);
+    }
+
+    @Test
+    void siLaSesionVencioConElDialogoAbiertoNoSeGuardaNiSeAudita() {
+        sigueLaSesion = false;
+        File destino = carpeta.resolve("p.csv").toFile();
+        exportar(destino, 2);
+        assertEquals(List.of("elegir"), hechos);
+        assertFalse(destino.exists());
+    }
+
+    @Test
+    void siSeCancelaNoSeAudita() {
+        exportar(null, 2);
+        assertEquals(List.of("elegir"), hechos);
+    }
+
+    @Test
+    void siNoSePuedeGuardarNoSeAudita() {
+        exportar(carpeta.resolve("no-existe").resolve("p.csv").toFile(), 2);
+        assertEquals(List.of("elegir", "ERROR"), hechos);
+    }
+
+    @Test
+    void siFallaAlLeerUnaFilaNoSeAudita() {
+        File destino = carpeta.resolve("p.csv").toFile();
+        exportar(destino, 2, i -> {
+            throw new IllegalStateException("error al leer una celda");
+        });
+        assertEquals(List.of("elegir", "ERROR"), hechos);
+        assertFalse(destino.exists());
+    }
+
+    @Test
+    void sinFilasNoSePideArchivo() {
+        exportar(carpeta.resolve("p.csv").toFile(), 0);
+        assertEquals(List.of("WARNING"), hechos);
+    }
+
+    // El diálogo del sistema confirmó otro nombre ("p"): si "p.csv" existe hay que preguntar
+    @Test
+    void siNoConfirmaElReemplazoElAnteriorQuedaIgualYNoSeAudita() throws IOException {
+        confirma = false;
+        Path anterior = carpeta.resolve("p.csv");
+        Files.writeString(anterior, "anterior");
+        exportar(carpeta.resolve("p").toFile(), 2);
+        assertEquals(List.of("elegir", "confirmar"), hechos);
+        assertEquals("anterior", Files.readString(anterior));
+    }
+
+    @TempDir
+    Path carpeta;
+
+    // --- escribir(): formato y escritura atómica ---
+
+    @Test
+    void formatoConBomPuntoYComaCrlfYProteccionContraFormulas() throws IOException {
+        Path destino = carpeta.resolve("productos.csv");
+        List<List<?>> filas = List.of(List.of("Café", 12_500_000L, "=1+1"), List.of("Peña; \"x\"", 0L, ""));
+        ExportarCsv.escribir(destino, List.of("Nombre", "Precio (Gs.)", "Nota"), filas.size(), filas::get);
+        String esperado = "\uFEFF\"Nombre\";\"Precio (Gs.)\";\"Nota\"\r\n"
+                + "\"Café\";12500000;\"'=1+1\"\r\n"
+                + "\"Peña; \"\"x\"\"\";0;\"\"\r\n";
+        assertArrayEquals(esperado.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(destino));
+    }
+
+    @Test
+    void siFallaAMitadElCsvAnteriorQuedaIgualYNoQuedaTemporal() throws IOException {
+        Path destino = carpeta.resolve("movimientos.csv");
+        byte[] anterior = "\uFEFFcsv anterior;completo\r\n".getBytes(StandardCharsets.UTF_8);
+        Files.write(destino, anterior);
+        // Falla al leer la fila 5.000, después de haber escrito las anteriores
+        assertThrows(IllegalStateException.class, () -> ExportarCsv.escribir(destino, List.of("A"), 10_000, i -> {
+            if (i == 5_000) {
+                throw new IllegalStateException("error al leer una celda");
+            }
+            return List.of("fila " + i);
+        }));
+        assertArrayEquals(anterior, Files.readAllBytes(destino));
+        try (Stream<Path> archivos = Files.list(carpeta)) {
+            assertEquals(List.of(destino), archivos.toList());
+        }
+    }
 
     @Test
     void nullEsCeldaVacia() {
@@ -29,22 +169,23 @@ class ExportarCsvTest {
         assertEquals("0", ExportarCsv.celda(0L));
     }
 
-    // Inyección de fórmulas: Excel ejecutaría un texto que empieza con = + - @ tab o retorno
+    // Inyección de fórmulas (OWASP): = + - @, tabulación, retorno, salto de línea y las de ancho completo
     @ParameterizedTest
-    @ValueSource(strings = {"=1+1", "+1", "-1", "@SUMA(A1)", "\tx", "=HYPERLINK(\"http://x\")"})
+    @ValueSource(strings = {"=1+1", "+1", "-1", "@SUMA(A1)", "\tx", "\rx", "\n=1+1",
+            "\uFF1D1+1", "\uFF0B1", "\uFF0D1", "\uFF20SUMA(A1)", "=HYPERLINK(\"http://x\")"})
     void textoQueEmpiezaComoFormulaSeNeutraliza(String texto) {
         String celda = ExportarCsv.celda(texto);
-        String sinComillas = celda.startsWith("\"") ? celda.substring(1) : celda;
-        assertEquals('\'', sinComillas.charAt(0), "debería empezar con apóstrofo: " + celda);
+        assertEquals("\"'" + texto.replace("\"", "\"\"") + "\"", celda);
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "Agua mineral|Agua mineral",
+            "Agua mineral|\"Agua mineral\"",
+            "Café,=1+1|\"Café,=1+1\"",
             "a;b|\"a;b\"",
             "di \"hola\"|\"di \"\"hola\"\"\""
     })
-    void separadorYComillasSeEscapan(String texto, String esperado) {
+    void todoTextoVaEntreComillasConLasInternasDuplicadas(String texto, String esperado) {
         assertEquals(esperado, ExportarCsv.celda(texto));
     }
 

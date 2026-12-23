@@ -5,6 +5,8 @@ import com.inventario.dao.ProductoDAO;
 import com.inventario.modelo.AccionAuditada;
 import com.inventario.modelo.Movimiento;
 import com.inventario.modelo.Producto;
+import com.inventario.modelo.RangoFechas;
+import com.inventario.util.ReportesInventario;
 import com.inventario.modelo.TipoMovimiento;
 import com.inventario.modelo.Usuario;
 
@@ -20,13 +22,17 @@ public final class MovimientosController {
     private final ProductoDAO productoDAO = new ProductoDAO();
     private final MovimientosView vista;
     private final Usuario usuario; // quien inició sesión; queda registrado en cada movimiento
+    private final Sesiones sesiones;
 
-    public MovimientosController(MovimientosView vista, Usuario usuario) {
+    public MovimientosController(MovimientosView vista, Usuario usuario, Sesiones sesiones) {
         this.vista = vista;
         this.usuario = usuario;
+        this.sesiones = sesiones;
         vista.setOnRegistrar(this::registrar);
         vista.setExportarVisible(usuario.puedeExportar());
         vista.setOnExportar(this::exportar);
+        vista.setReportesVisible(usuario.puedeExportar());
+        vista.setOnReportePdf(this::reportePdf);
 
         // Solo se ofrecen los tipos que este usuario puede registrar (la regla vive en Usuario)
         List<TipoMovimiento> permitidos = new ArrayList<>();
@@ -46,10 +52,24 @@ public final class MovimientosController {
             Mensajes.mostrar(Alert.AlertType.WARNING, "No tienes permiso para exportar.");
             return;
         }
-        String exportado = vista.exportarCsv();
-        if (exportado != null) {
-            Auditar.accion(usuario, AccionAuditada.EXPORTACION_CSV, exportado);
+        int sesion = sesiones.actual();
+        vista.exportarCsv(() -> sesiones.sigue(sesion),
+                exportado -> Auditar.accion(usuario, AccionAuditada.EXPORTACION_CSV, exportado));
+    }
+
+    // Reporte PDF de movimientos por rango de fechas (las dos incluidas)
+    private void reportePdf() {
+        if (!GenerarReportePdf.tienePermiso(usuario)) {
+            return;
         }
+        int sesion = sesiones.actual();
+        RangoFechas rango = vista.pedirRangoReporte();
+        if (rango == null || !sesiones.sigue(sesion)) {
+            return;
+        }
+        GenerarReportePdf.generar(usuario, sesiones, sesion, () -> vista.elegirArchivoPdf("movimientos"),
+                ahora -> ReportesInventario.movimientos(movimientoDAO.listarParaReporte(rango), rango,
+                        usuario.getUsername(), ahora));
     }
 
     public void recargar() {

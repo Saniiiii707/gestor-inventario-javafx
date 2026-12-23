@@ -10,9 +10,11 @@ La aplicación tiene dos tipos de cuenta (roles):
 
 - **Administrador:** puede hacer todo. Maneja el catálogo (productos, categorías y
   proveedores), registra ajustes de stock, crea y administra las cuentas, cambia los
-  parámetros de seguridad, consulta la auditoría, exporta a CSV y guarda copias de seguridad.
+  parámetros de seguridad, consulta la auditoría, exporta a CSV, genera reportes PDF y guarda
+  copias de seguridad.
 - **Vendedor:** consulta los productos y registra entradas y salidas de mercadería. No ve
-  las pestañas de administración ni los botones de exportar y de copia de seguridad.
+  las pestañas de administración ni los botones de exportar, de reportes PDF y de copia de
+  seguridad.
 
 Conviene que cada persona tenga su propia cuenta: así cada movimiento queda registrado con
 el nombre de quien lo hizo.
@@ -244,7 +246,7 @@ Así, si alguien se olvida de cerrar la sesión, otra persona no puede usar su c
   ejemplo, "¿Desactivar a…?") se toma como **Cancelar**.
 - Lo que estaba escrito y no se guardó se pierde.
 - Si se cierra mientras está abierta la ventana para elegir dónde guardar un archivo (copia
-  de seguridad o CSV), el archivo no se guarda.
+  de seguridad, CSV o reporte PDF), el archivo no se guarda.
 - **Cuándo vale el cambio:** desde el próximo inicio de sesión.
 
 ### Archivado de registros
@@ -264,6 +266,47 @@ borran solos.** Si algo falla, no se borra nada y se vuelve a intentar la próxi
 
 - **Cuándo vale el cambio:** la próxima vez que se abra la aplicación.
 
+## Reportes PDF (solo administrador)
+
+Los reportes sirven para imprimir o enviar el estado del inventario. Usan siempre los datos
+guardados en ese momento, no lo que muestra la tabla con sus filtros.
+
+- **Stock actual** (pestaña Productos, botón **Reporte PDF**): todos los productos con su
+  stock, mínimo, precio y valor (precio × stock), y el valor total del inventario.
+- **Stock bajo** (mismo botón): los productos con stock igual o menor que su mínimo y
+  cuántas unidades faltan para llegar al mínimo.
+- **Movimientos** (pestaña Movimientos, botón **Reporte PDF**): pide las fechas **desde** y
+  **hasta** (las dos incluidas, en formato dd/mm/aaaa) y lista las entradas, salidas y
+  ajustes de ese periodo, con quién los registró y los totales. Propone las fechas del
+  filtro de la tabla o, si no hay filtro, del primer día del mes hasta hoy. Si una fecha
+  está mal escrita, avisa y puedes corregirla ahí mismo.
+
+Cada reporte lleva el título, la fecha y hora en que se generó, quién lo generó, los filtros
+usados y, al pie de cada hoja, "Página X de Y". Los montos van en guaraníes, sin decimales.
+
+- Si no hay datos, el reporte se genera igual y lo dice: sirve como constancia.
+- Si eliges un archivo que ya existe, se reemplaza solo cuando el nuevo reporte quedó
+  completo. Si algo falla al guardar, el archivo anterior queda como estaba.
+- La fuente del PDF tiene las letras del castellano y del guaraní (ẽ, ĩ, ũ, ỹ, g̃) y el
+  símbolo ₲. Si un nombre tiene un carácter que la fuente no tiene (por ejemplo, un emoji),
+  en el PDF aparece **?** y la aplicación avisa cuántos fueron.
+- Cada reporte generado queda en la auditoría (qué reporte, filtros, cantidad de filas y dónde
+  se guardó).
+- **En Linux**, los PDF y los CSV que guarda la aplicación solo los puede abrir el usuario de
+  la PC que los creó (permisos `600`), aunque reemplacen un archivo que antes era visible
+  para otros. Si necesitas que otra cuenta de la PC los vea, cópialos o cambia sus permisos.
+
+## Abrir los CSV en Excel
+
+Los CSV (los de **Exportar CSV** y los del archivado de registros) están protegidos para que
+Excel no ejecute como fórmula un texto que alguien haya escrito en la aplicación. Por eso un
+texto que empieza con `=`, `+`, `-` o `@` aparece con un apóstrofo (`'`) delante.
+
+**Atención:** si guardas el CSV desde Excel y lo vuelves a abrir, Excel puede quitar esa
+protección. Si necesitas trabajar sobre los datos, guárdalos como libro de Excel (`.xlsx`) y
+deja el CSV original como está. Si Excel muestra una advertencia de seguridad al abrir un
+CSV, no la aceptes sin saber de dónde viene.
+
 ## Auditoría (solo administrador)
 
 Muestra quién hizo cada cambio importante, cuándo, y cómo estaba antes y cómo quedó. Sirve
@@ -275,7 +318,8 @@ Arriba se elige qué ver:
   contraseñas restablecidas o cambiadas, doble factor activado o reiniciado, códigos de
   recuperación usados), en los parámetros, en categorías, proveedores y
   productos (incluido cada cambio de precio, que aparece aparte), las copias de seguridad
-  manuales, las exportaciones a CSV y los cierres de sesión (a mano o por inactividad).
+  manuales, las exportaciones a CSV, los reportes PDF y los cierres de sesión (a mano o por
+  inactividad).
   Cuando lo hace la propia aplicación (por ejemplo, desactivar una cuenta vencida o archivar
   registros) aparece como **Sistema**.
 - **Accesos:** cada intento de inicio de sesión, con su resultado (correcto, contraseña
