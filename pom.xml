@@ -19,6 +19,8 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <pmd.version>7.30.0</pmd.version>
+        <!-- Informes de Dependency-Check: fuera del repositorio y de target/ -->
+        <informes.dependencias>${user.home}/informes-inventario-app/dependency-check</informes.dependencias>
     </properties>
 
     <!-- Versiones de JUnit alineadas entre sí (plataforma, Jupiter, etc.) -->
@@ -51,11 +53,11 @@
             <version>0.10.2</version>
         </dependency>
         <!-- Paso 6: código QR para activar el doble factor. Versión fija; sin dependencias.
-             SHA-1 del jar verificado con Maven Central: 955fcd6bcd0723ddfb8ee6ed502d5fdf0e9676a9 -->
+             SHA-1 del jar verificado con Maven Central: ffda31dc7155305dcde40b000f1d9d44d649e6e3 -->
         <dependency>
             <groupId>com.google.zxing</groupId>
             <artifactId>core</artifactId>
-            <version>3.5.4</version>
+            <version>3.6.0</version>
         </dependency>
         <!-- Paso 7: reportes PDF. Versión fija: la 4.x exige Java 25 y antes de la 3.0.7 faltan
              arreglos de seguridad. Sin openpdf-html ni dependencias opcionales.
@@ -74,11 +76,47 @@
     </dependencies>
 
     <build>
+        <!-- Plugins que Maven usa por su cuenta: sin esto toma versiones más viejas -->
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <version>3.5.0</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <version>3.5.1</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-clean-plugin</artifactId>
+                    <version>3.5.0</version>
+                </plugin>
+                <!-- "mvn verify" no los ejecuta; se fijan porque Maven igual los toma en cuenta -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-site-plugin</artifactId>
+                    <version>3.22.0</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-install-plugin</artifactId>
+                    <version>3.2.0</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-deploy-plugin</artifactId>
+                    <version>3.2.0</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.13.0</version>
+                <version>3.16.0</version>
                 <configuration>
                     <release>21</release>
                 </configuration>
@@ -87,7 +125,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
-                <version>3.6.1</version>
+                <version>3.7.0</version>
             </plugin>
             <!-- Análisis estático en "mvn verify": SpotBugs con FindSecBugs (seguridad) -->
             <plugin>
@@ -159,4 +197,69 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- Paso 8: vulnerabilidades conocidas en las dependencias (OWASP Dependency-Check).
+             Necesita internet, por eso va aparte: "mvn verify" no activa este perfil.
+             La clave del NVD se lee de la variable de entorno NVD_API_KEY; nunca se escribe
+             aquí ni en la línea de comandos, y nunca se corre con -X.
+             El plugin avisa de su uso a un servicio externo (scarf.sh), con su nombre y versión.
+             No hace falta para el análisis: .mvn/jvm.config lo apaga con DO_NOT_TRACK.
+             Uso, una pasada por vez:
+               ./mvnw -Pdependencias dependency-check:check@distribuido
+               ./mvnw -Pdependencias dependency-check:check@herramientas -->
+        <profile>
+            <id>dependencias</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.owasp</groupId>
+                        <artifactId>dependency-check-maven</artifactId>
+                        <version>13.1.0</version>
+                        <configuration>
+                            <nvdApiKeyEnvironmentVariable>NVD_API_KEY</nvdApiKeyEnvironmentVariable>
+                            <failBuildOnCVSS>7</failBuildOnCVSS>
+                            <failOnError>true</failOnError>
+                            <!-- OSS Index exige una cuenta aparte -->
+                            <ossIndexAnalyzerEnabled>false</ossIndexAnalyzerEnabled>
+                            <!-- Falsos positivos revisados, cada uno con su motivo y fecha -->
+                            <suppressionFiles>
+                                <suppressionFile>${project.basedir}/dependency-check-suppressions.xml</suppressionFile>
+                            </suppressionFiles>
+                            <formats>
+                                <format>HTML</format>
+                                <format>JSON</format>
+                            </formats>
+                        </configuration>
+                        <executions>
+                            <!-- Lo que se distribuye con la app -->
+                            <execution>
+                                <id>distribuido</id>
+                                <phase>none</phase>
+                                <goals>
+                                    <goal>check</goal>
+                                </goals>
+                                <configuration>
+                                    <outputDirectory>${informes.dependencias}/distribuido</outputDirectory>
+                                </configuration>
+                            </execution>
+                            <!-- Lo anterior más las dependencias de prueba y los plugins de Maven -->
+                            <execution>
+                                <id>herramientas</id>
+                                <phase>none</phase>
+                                <goals>
+                                    <goal>check</goal>
+                                </goals>
+                                <configuration>
+                                    <skipTestScope>false</skipTestScope>
+                                    <scanPlugins>true</scanPlugins>
+                                    <outputDirectory>${informes.dependencias}/herramientas</outputDirectory>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

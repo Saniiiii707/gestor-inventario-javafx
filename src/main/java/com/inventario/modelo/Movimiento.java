@@ -1,5 +1,7 @@
 package com.inventario.modelo;
 
+import com.inventario.util.Validaciones;
+
 public final class Movimiento {
 
     private static final int MAX_DESCRIPCION = 200;
@@ -77,7 +79,7 @@ public final class Movimiento {
             throw new IllegalArgumentException(
                 "La descripción no puede superar los " + MAX_DESCRIPCION + " caracteres.");
         }
-        return limpia;
+        return Validaciones.descripcionSinInvisibles(limpia);
     }
 
     public int getId() { return id; }

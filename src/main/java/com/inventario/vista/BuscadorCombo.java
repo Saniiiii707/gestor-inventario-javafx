@@ -16,7 +16,7 @@ final class BuscadorCombo {
         combo.setItems(filtrados);
         combo.setPlaceholder(new Label("Sin resultados"));
 
-        TextField campo = new TextField();
+        TextField campo = CampoBusqueda.crear();
         campo.setPromptText("Buscar...");
         campo.setPrefWidth(110);
         campo.textProperty().addListener((obs, anterior, texto) -> {

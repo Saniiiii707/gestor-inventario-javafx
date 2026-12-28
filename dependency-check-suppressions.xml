@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Falsos positivos de OWASP Dependency-Check revisados (paso 8).
+  Cada supresión se limita a una dependencia y lleva en <notes> el motivo y la fecha.
+  Un hallazgo real no se suprime: se corrige o se anota en docs/seguridad/dependencias.md.
+-->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.4.xsd"
+              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.4.xsd
+                                  https://dependency-check.github.io/DependencyCheck/dependency-suppression.1.4.xsd">
+
+    <!-- Se identifican por el SHA-1 del archivo: con otra versión, la supresión deja de valer. -->
+    <suppress>
+        <notes><![CDATA[maven-pmd-plugin-3.28.0.jar. Falso positivo (2026-12-25): toma la versión del plugin
+        (3.28.0) como si fuera la del motor PMD, que es el 7.30.0 (pom.xml, pmd.version).
+        CVE-2019-7722 afecta a PMD hasta la 5.8.1: https://github.com/pmd/pmd/issues/1650
+        CVE-2026-28338 está corregida en PMD 7.22.0:
+        https://github.com/pmd/pmd/security/advisories/GHSA-8rr6-2qw5-pc7r]]></notes>
+        <sha1>df7d7eb97df14a1cc51835cf3827506f761d22da</sha1>
+        <cve>CVE-2019-7722</cve>
+        <cve>CVE-2026-28338</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[pmd-jsp-7.17.0.jar. Falso positivo (2026-12-25): la falla está en VBHTMLRenderer y
+        YAHTMLRenderer, que son de pmd-core, y este jar no contiene ninguna de las dos clases.
+        El pmd-core que se usa es el 7.30.0, ya corregido (desde la 7.22.0).
+        Arreglo: https://github.com/pmd/pmd/commit/c140c0e1de5853a08efb84c9f91dfeb015882442]]></notes>
+        <sha1>14fd5551dfb5281df8d7dc8a49a2e959f53e6367</sha1>
+        <cve>CVE-2026-28338</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[pmd-javascript-7.17.0.jar. Falso positivo (2026-12-25): igual que pmd-jsp. La falla está en
+        VBHTMLRenderer y YAHTMLRenderer, que son de pmd-core, y este jar no contiene ninguna clase
+        Renderer. El motor que se carga es el 7.30.0, ya corregido (desde la 7.22.0).
+        Fuente: https://github.com/pmd/pmd/security/advisories/GHSA-8rr6-2qw5-pc7r
+        Arreglo: https://github.com/pmd/pmd/commit/c140c0e1de5853a08efb84c9f91dfeb015882442]]></notes>
+        <sha1>90828e6fee8d1255a9869f3b90228cbef0469edf</sha1>
+        <cve>CVE-2026-28338</cve>
+    </suppress>
+</suppressions>

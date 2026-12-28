@@ -129,6 +129,22 @@ mayúsculas o minúsculas).
 También usa **Doble factor** en la barra para pasar el doble factor a un teléfono nuevo
 mientras todavía tienes el viejo.
 
+### Si la hora de la PC estaba adelantada
+
+Si alguien entra mientras la PC tiene la hora adelantada y después se corrige, la aplicación
+puede rechazar los códigos del teléfono, aunque estén bien. Pasa porque no acepta códigos de una
+hora anterior a la del último que usaste.
+
+1. Comprueba que la hora de la PC y la del teléfono estén bien (con la hora automática activada).
+2. Entra con uno de tus **códigos de recuperación**.
+3. Pulsa **Doble factor** en la barra y configúralo de nuevo. Así los códigos vuelven a servir
+   enseguida.
+
+Si no lo configuras de nuevo, los códigos vuelven a servir cuando el reloj llegue a la hora
+adelantada: si era un día, al día siguiente. No insistas con los códigos rechazados: cada uno cuenta
+como intento fallido. Si no tienes códigos de recuperación, otro administrador puede usar
+**Reiniciar doble factor**.
+
 ### Las copias de seguridad contienen las claves
 
 La **copia de seguridad** que guardas con el botón de la barra contiene, entre otras cosas, las
@@ -300,7 +316,11 @@ usados y, al pie de cada hoja, "Página X de Y". Los montos van en guaraníes, s
 
 Los CSV (los de **Exportar CSV** y los del archivado de registros) están protegidos para que
 Excel no ejecute como fórmula un texto que alguien haya escrito en la aplicación. Por eso un
-texto que empieza con `=`, `+`, `-` o `@` aparece con un apóstrofo (`'`) delante.
+texto que empieza con `=`, `+`, `-` o `@` aparece con un apóstrofo (`'`) delante. También lo
+lleva un signo de esos que venga justo después de una coma, un punto y coma o un salto de línea.
+
+**Al abrir el CSV, elige el punto y coma (`;`) como único separador.** Si eliges además el
+espacio o los dos puntos, un texto escrito a propósito todavía podría tomarse como fórmula.
 
 **Atención:** si guardas el CSV desde Excel y lo vuelves a abrir, Excel puede quitar esa
 protección. Si necesitas trabajar sobre los datos, guárdalos como libro de Excel (`.xlsx`) y
@@ -322,9 +342,10 @@ Arriba se elige qué ver:
   inactividad).
   Cuando lo hace la propia aplicación (por ejemplo, desactivar una cuenta vencida o archivar
   registros) aparece como **Sistema**.
-- **Accesos:** cada intento de inicio de sesión, con su resultado (correcto, contraseña
-  incorrecta, código incorrecto, bloqueo activado, cuenta bloqueada, cuenta inactiva, usuario
-  inexistente). Varios intentos fallidos
+- **Accesos:** los inicios de sesión completos y los intentos rechazados, con su resultado
+  (correcto, contraseña incorrecta, código incorrecto, bloqueo activado, cuenta bloqueada,
+  cuenta inactiva, usuario inexistente). Si un administrador pone bien la contraseña pero no
+  llega a escribir el código, eso no aparece. Varios intentos fallidos
   seguidos pueden indicar que alguien intenta adivinar una contraseña.
 
 Se puede filtrar por fechas (**Desde** y **Hasta**, ambas incluidas), por usuario y por

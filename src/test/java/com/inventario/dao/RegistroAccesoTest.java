@@ -69,4 +69,23 @@ class RegistroAccesoTest extends BaseTemporal {
         assertEquals(3, numero("SELECT COUNT(*) FROM registro_accesos"));
         assertTrue(texto("SELECT sql FROM sqlite_master WHERE name = 'registro_accesos'").contains("CODIGO_INCORRECTO"));
     }
+
+    // Falla a mitad de camino: una fila que el CHECK nuevo no acepta. La tabla vieja queda entera.
+    @Test
+    void siFallaAlRehacerLaTablaNoSePierdeNada() throws SQLException {
+        String vieja = "CREATE TABLE registro_accesos(id INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT NOT NULL, "
+                + "usuario_intentado TEXT NOT NULL, usuario_id INTEGER, resultado TEXT NOT NULL)";
+        sql("DROP TABLE registro_accesos", vieja,
+            "INSERT INTO registro_accesos (id, fecha, usuario_intentado, usuario_id, resultado) VALUES "
+                + "(41, '2026-11-02 10:00:00', 'ana', 1, 'CORRECTO'), (42, '2026-12-01 09:00:00', 'luis', 1, 'RARO')");
+
+        RuntimeException e = assertThrows(RuntimeException.class,
+                () -> Database.inicializar(carpeta.resolve("antes-precio-enteros.db")));
+
+        assertTrue(String.valueOf(e.getCause()).contains("CHECK"), "falla por otra causa: " + e.getCause());
+        assertEquals("41 CORRECTO,42 RARO", texto("SELECT group_concat(id || ' ' || resultado) "
+                + "FROM (SELECT * FROM registro_accesos ORDER BY id)"));
+        assertEquals(vieja, texto("SELECT sql FROM sqlite_master WHERE name = 'registro_accesos'"));
+        assertEquals(0, numero("SELECT COUNT(*) FROM sqlite_master WHERE name = 'registro_accesos_nueva'"));
+    }
 }

@@ -52,7 +52,7 @@ public final class ProductosView extends VBox {
     private final MenuItem itemStockBajo = new MenuItem("Stock bajo");
     private final MenuButton btnReportePdf = new MenuButton("Reporte PDF", null, itemStockActual, itemStockBajo);
     private final TableView<Producto> tabla = new TableView<>(productosOrdenados);
-    private final TextField campoFiltro = new TextField();
+    private final TextField campoFiltro = CampoBusqueda.crear();
     private final CheckBox chkStockBajo = new CheckBox("Solo stock bajo");
     private final TextField campoNombre = new TextField();
     private final TextField campoPrecio = new TextField();

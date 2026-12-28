@@ -8,8 +8,8 @@ import com.google.zxing.qrcode.QRCodeWriter;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import java.util.Map;
 
-// Código QR del enlace otpauth:// para activar el doble factor (paso 6), con ZXing core 3.5.4
-// (evaluada por el auditor: Apache 2.0, sin dependencias, sin vulnerabilidades conocidas).
+// Código QR del enlace otpauth:// para activar el doble factor (paso 6), con ZXing core 3.6.0
+// (Apache 2.0, sin dependencias; revisión en docs/seguridad/dependencias.md).
 // Devuelve solo la matriz de módulos: la vista la dibuja en memoria. Nunca se guarda como
 // imagen en disco, porque el QR lleva adentro la clave secreta.
 public final class CodigoQr {

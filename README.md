@@ -14,7 +14,7 @@ Aplicación de escritorio para controlar el inventario de pequeñas y medianas e
 - **SQLite** con sqlite-jdbc
 - **Maven**
 - **BCrypt** (at.favre.lib) para las contraseñas
-- **ZXing core 3.5.4** (com.google.zxing) para el código QR del doble factor
+- **ZXing core 3.6.0** (com.google.zxing) para el código QR del doble factor
 - **OpenPDF 3.0.8** (com.github.librepdf, MPL 2.0) para los reportes PDF, con la fuente **Liberation Sans** incrustada (SIL OFL 1.1)
 
 ## Funcionalidades
@@ -78,7 +78,7 @@ WHERE stock_resultante - stock_anterior <>
   - **Códigos de recuperación:** 10 de un solo uso, de 20 caracteres (4 de prefijo y 16 secretos: 80 bits, NIST SP 800-63B-4 pide al menos 64), guardados con BCrypt. El prefijo identifica la fila, así se comprueba un solo hash (~0,3 s) y no diez (~3,3 s).
   - **Clave TOTP sin cifrar en la base, a propósito:** NIST SP 800-63B-4 §3.1.5.2 pide proteger la clave con control de acceso (la base tiene permisos `600`), y RFC 6238 §5.1 solo recomienda cifrarla con hardware resistente a manipulación, que una app de escritorio no tiene. Cifrarla con una clave guardada en la misma PC no agregaría protección. Por eso las copias de seguridad contienen las claves: hay que guardarlas en un lugar seguro.
   - **HMAC-SHA1:** es el algoritmo por defecto del RFC 6238 y el único que aceptan todas las apps. NIST SP 800-131A Rev. 2 lo permite; el borrador de la Rev. 3 lo marca como obsoleto hasta 2030.
-- **Registro de accesos:** cada intento de inicio de sesión queda auditado, nunca con la contraseña. Si no se puede registrar, no se entra.
+- **Registro de accesos:** quedan registrados los inicios de sesión completos y los intentos rechazados, nunca con la contraseña. Si un ADMIN pone bien la contraseña pero no llega a escribir el código, eso no queda registrado. Si no se puede registrar, no se entra.
 - **Control de acceso por rol:** los permisos se definen en un solo lugar (`Usuario`) y se comprueban en los controladores, no solo ocultando botones. Las pantallas sin permiso ni siquiera se crean.
 - **Cambio obligatorio:** cuando un administrador crea o restablece una contraseña, el usuario debe cambiarla en su siguiente inicio de sesión.
 - **Cambio de la propia contraseña:** exige la contraseña actual.
@@ -96,13 +96,15 @@ WHERE stock_resultante - stock_anterior <>
 
 ## Cómo ejecutarlo
 
-Requisitos: JDK 21 y Maven.
+Requisito: JDK 21. Maven no hace falta: el proyecto trae `mvnw`, que descarga la versión correcta la primera vez (necesita internet).
 
 ```bash
 git clone <url-del-repositorio>
 cd inventario-app
-mvn clean javafx:run
+./mvnw clean javafx:run
 ```
+
+En Windows, el último comando es `.\mvnw.cmd clean javafx:run`.
 
 En la primera ejecución, la aplicación pide crear la cuenta de administrador.
 
@@ -128,7 +130,14 @@ Si existe un `inventario.db` en la carpeta desde donde se ejecuta la app (de ver
 
 **Precios en guaraníes enteros:** desde la versión que pasó el precio a enteros, se guarda sin decimales (al escribirlo, el punto separa los miles: `12.500`). Una base anterior se convierte sola al abrirla, redondeando los decimales (de ,50 para arriba se sube) y avisando qué productos cambiaron. La conversión es en un solo sentido; antes de hacerla se guarda `copias/antes-precio-enteros.db`, que no se borra con la rotación.
 
-**Restaurar una copia:** cerrar la aplicación, reemplazar `inventario.db` por la copia (renombrándola a `inventario.db`) y volver a abrirla. Antes conviene guardar aparte la base actual.
+**Restaurar una copia:**
+
+1. Cerrar la aplicación.
+2. Mover juntos a otra carpeta `inventario.db` y, si existe, `inventario.db-journal`, sin borrarlos ni cambiarles el nombre.
+3. **Copiar** (no mover) la copia elegida a la carpeta de datos, con el nombre `inventario.db`.
+4. Abrir la aplicación.
+
+El `-journal` pertenece solo a la base con la que se creó: si queda junto a la copia, SQLite puede aplicarle esos cambios y dañarla ([sqlite.org/howtocorrupt.html](https://sqlite.org/howtocorrupt.html), sección 1.4).
 
 ## Hoja de ruta
 

@@ -1,0 +1,31 @@
+# Dependabot solo propone versiones nuevas (paso 8).
+# Ninguna propuesta se prueba ni se acepta antes de la revisión del auditor.
+# Sin auto-merge y sin workflows que aprueben o acepten propuestas.
+# El Maven del wrapper se revisa a mano: ver docs/seguridad/dependencias.md.
+version: 2
+updates:
+  - package-ecosystem: "maven"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    # Espera antes de proponer una versión recién publicada.
+    # GitHub no la aplica a las actualizaciones de seguridad.
+    cooldown:
+      default-days: 7
+    # Los plugins de Maven y sus motores, en una sola propuesta
+    groups:
+      plugins-maven:
+        patterns:
+          - "org.apache.maven.plugins:*"
+          - "com.github.spotbugs:*"
+          - "com.h3xstream.findsecbugs:*"
+          - "net.sourceforge.pmd:*"
+          - "org.openjfx:javafx-maven-plugin"
+          - "org.owasp:dependency-check-maven"
+    ignore:
+      # Se mantiene la rama 21 LTS
+      - dependency-name: "org.openjfx:javafx-controls"
+        update-types: ["version-update:semver-major"]
+      # La 4.x exige Java 25
+      - dependency-name: "com.github.librepdf:openpdf"
+        update-types: ["version-update:semver-major"]

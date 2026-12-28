@@ -41,7 +41,7 @@ public final class MovimientosView extends VBox {
     private final TableView<Movimiento> tabla = new TableView<>(movimientosOrdenados);
     private final DatePicker filtroDesde = new DatePicker();
     private final DatePicker filtroHasta = new DatePicker();
-    private final TextField filtroProducto = new TextField();
+    private final TextField filtroProducto = CampoBusqueda.crear();
     private final ComboBox<TipoMovimiento> filtroTipo =
             new ComboBox<>(FXCollections.observableArrayList(TipoMovimiento.values()));
     private final Button btnQuitarFiltros = new Button("Quitar filtros");

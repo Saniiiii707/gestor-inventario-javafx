@@ -171,7 +171,7 @@ class ExportarCsvTest {
 
     // Inyección de fórmulas (OWASP): = + - @, tabulación, retorno, salto de línea y las de ancho completo
     @ParameterizedTest
-    @ValueSource(strings = {"=1+1", "+1", "-1", "@SUMA(A1)", "\tx", "\rx", "\n=1+1",
+    @ValueSource(strings = {"=1+1", "+1", "-1", "@SUMA(A1)", "\tx", "\rx", "\nx",
             "\uFF1D1+1", "\uFF0B1", "\uFF0D1", "\uFF20SUMA(A1)", "=HYPERLINK(\"http://x\")"})
     void textoQueEmpiezaComoFormulaSeNeutraliza(String texto) {
         String celda = ExportarCsv.celda(texto);
@@ -181,12 +181,42 @@ class ExportarCsvTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "Agua mineral|\"Agua mineral\"",
-            "Café,=1+1|\"Café,=1+1\"",
+            "Café, té|\"Café, té\"",
             "a;b|\"a;b\"",
             "di \"hola\"|\"di \"\"hola\"\"\""
     })
     void todoTextoVaEntreComillasConLasInternasDuplicadas(String texto, String esperado) {
         assertEquals(esperado, ExportarCsv.celda(texto));
+    }
+
+    // Si el programa separa las columnas con coma, tabulación o "|" y no con ";", las comillas no
+    // alcanzan: la parte que sigue al separador empieza otra celda (comprobado en LibreOffice 24.2)
+    @ParameterizedTest
+    @ValueSource(strings = {",", ";", "\t", "|", "\n", "\r", "\r\n", ",\"", ",;"})
+    void unaFormulaDespuesDeUnSeparadorSeNeutraliza(String separador) {
+        for (String signo : List.of("=", "+", "-", "@", "\uFF1D", "\uFF0B", "\uFF0D", "\uFF20")) {
+            String escrito = "Café" + separador + signo + "1+1,z";
+            String esperado = "Café" + separador + "'" + signo + "1+1,z";
+            assertEquals("\"" + esperado.replace("\"", "\"\"") + "\"", ExportarCsv.celda(escrito));
+        }
+    }
+
+    // Al principio y después del salto: el primer apóstrofo no protege la línea siguiente
+    @Test
+    void unSaltoDeLineaInicialSeguidoDeFormula() {
+        assertEquals("\"'\n'=1+1\"", ExportarCsv.celda("\n=1+1"));
+    }
+
+    @Test
+    void cadaFormulaDelTextoSeNeutraliza() {
+        assertEquals("\"'=1,'=2;'-3\"", ExportarCsv.celda("=1,=2;-3"));
+    }
+
+    // Lo que no sigue a un separador queda como se escribió
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-12-25 08:00:00", "a=b", "talle 1, 2", "nombre: a; precio: Gs. 1.000", "x - y"})
+    void unTextoComunNoCambia(String texto) {
+        assertEquals("\"" + texto + "\"", ExportarCsv.celda(texto));
     }
 
     @Test

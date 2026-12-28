@@ -53,7 +53,29 @@ public class Database{
         if (url == null){
             throw new IllegalStateException("La base de datos no está configurada.");
         }
-        return DriverManager.getConnection(url);
+        return abrir(url);
+    }
+
+    // Toda conexión de la app se abre aquí (también la de CopiasSeguridad)
+    static Connection abrir(String url) throws SQLException {
+        return proteger(DriverManager.getConnection(url));
+    }
+
+    // trusted_schema=OFF: una vista, un trigger o un CHECK de una base preparada por otro no puede usar
+    // funciones ni tablas virtuales peligrosas. Lo recomienda https://sqlite.org/security.html. Es una
+    // defensa adicional: no corrige las fallas de SQLite. Si el PRAGMA falla, la conexión se cierra.
+    static Connection proteger(Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement()) {
+            st.execute("PRAGMA trusted_schema=OFF");
+            return conn;
+        } catch (SQLException | RuntimeException e) {
+            try {
+                conn.close();
+            } catch (SQLException errorAlCerrar) {
+                e.addSuppressed(errorAlCerrar);
+            }
+            throw e;
+        }
     }
 
     // Esquema actual de productos. Lo usan la creación y la migración del precio (que arma una

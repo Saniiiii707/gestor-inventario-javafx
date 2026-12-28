@@ -416,7 +416,9 @@ class DobleFactorDAOTest extends BaseTemporal {
         assertEquals(9, dobleFactor.codigosSinUsar(1));
     }
 
-    // Y con dos hilos de verdad: con el mismo código, como mucho uno entra
+    // Y con dos hilos de verdad: con el mismo código entra exactamente uno y al otro se le dice que ya
+    // se usó. Si la base está ocupada, SQLite espera (sqlite-jdbc: 3 segundos) en lugar de fallar;
+    // cualquier otro error hace fallar la prueba, con su causa.
     @Test
     void dosIntentosALaVezConElMismoCodigoSoloUnoEntra() throws Exception {
         activarAdmin();
@@ -429,10 +431,8 @@ class DobleFactorDAOTest extends BaseTemporal {
                 largada.await();
                 try {
                     return usuarios.verificarSegundoFactor(1, mismo, despues).isPresent();
-                } catch (CodigoYaUsadoException | IllegalStateException e) {
+                } catch (CodigoYaUsadoException e) {
                     return false;
-                } catch (RuntimeException e) {
-                    return false;   // la base ocupada por el otro intento: tampoco entra
                 }
             };
             List<java.util.concurrent.Future<Boolean>> r = hilos.invokeAll(List.of(intento, intento));
@@ -440,7 +440,9 @@ class DobleFactorDAOTest extends BaseTemporal {
             for (java.util.concurrent.Future<Boolean> f : r) {
                 entraron += f.get() ? 1 : 0;
             }
-            assertTrue(entraron <= 1, "entraron " + entraron);
+            assertEquals(1, entraron);
+            assertEquals(1, accesos("CORRECTO"));
+            assertEquals(1, accesos("CODIGO_INCORRECTO"));
         } finally {
             hilos.shutdownNow();
         }

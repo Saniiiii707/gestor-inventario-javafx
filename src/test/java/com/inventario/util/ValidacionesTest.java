@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.inventario.modelo.TipoMovimiento;
+import com.inventario.modelo.Movimiento;
 import com.inventario.modelo.Parametros;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -15,6 +17,49 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ValidacionesTest {
 
     // --- nombreValido ---
+
+    @Test
+    void nombreDeHastaCienCaracteres() {
+        String cien = "ñ".repeat(100);
+        assertEquals(cien, Validaciones.nombreValido("  " + cien + "  ", "nombre"));
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> Validaciones.nombreValido(cien + "ñ", "nombre del producto"));
+        assertEquals("El nombre del producto no puede superar los 100 caracteres.", e.getMessage());
+    }
+
+    // Se cuentan caracteres, no unidades de UTF-16: un emoji ocupa dos y cuenta como uno
+    @Test
+    void unEmojiCuentaComoUnCaracter() {
+        String cien = "a" + "\uD83D\uDE00".repeat(99);
+        assertEquals(cien, Validaciones.nombreValido(cien, "nombre"));
+        assertThrows(IllegalArgumentException.class, () -> Validaciones.nombreValido(cien + "a", "nombre"));
+    }
+
+    // De control, de formato y separadores de línea y párrafo: no se ven, y U+202E hasta cambia el orden
+    // en que se lee el resto
+    @ParameterizedTest
+    @ValueSource(strings = {"\u0000", "\u0007", "\t", "\n", "\u0085", "\u00AD", "\u200B", "\u200D", "\u200E",
+            "\u202E", "\u2066", "\u2028", "\u2029", "\uFEFF", "\uDB40\uDC67"})
+    void unCaracterInvisibleSeRechaza(String invisible) {
+        String codigo = String.format("U+%04X", invisible.codePointAt(0));
+        IllegalArgumentException enNombre = assertThrows(IllegalArgumentException.class,
+                () -> Validaciones.nombreValido("Café" + invisible + "molido", "nombre del producto"));
+        assertEquals("El nombre del producto tiene un carácter invisible (" + codigo
+                + "). Escríbelo a mano en lugar de pegarlo.", enNombre.getMessage());
+        IllegalArgumentException enDescripcion = assertThrows(IllegalArgumentException.class,
+                () -> new Movimiento(1, 1, TipoMovimiento.ENTRADA, 1, "Compra" + invisible + "del lunes"));
+        assertEquals("La descripción tiene un carácter invisible (" + codigo
+                + "). Escríbela a mano en lugar de pegarla.", enDescripcion.getMessage());
+    }
+
+    // Tildes (también separadas de la letra), ñ, guaraní, otros alfabetos y emojis simples
+    @ParameterizedTest
+    @ValueSource(strings = {"Café Ñandutí", "Cafe\u0301", "mbohapỹ g̃uarã ₲", "Пиво 啤酒", "Jugo \uD83E\uDDC3",
+            "Amor \u2764\uFE0F", "Té\u00A0verde", "50% \"extra\" (1/2) & más"})
+    void unTextoComunSigueSirviendo(String texto) {
+        assertEquals(texto, Validaciones.nombreValido(texto, "nombre"));
+        assertEquals(texto, new Movimiento(1, 1, TipoMovimiento.ENTRADA, 1, texto).getDescripcion());
+    }
 
     @Test
     void nombreValidoRecortaEspacios() {

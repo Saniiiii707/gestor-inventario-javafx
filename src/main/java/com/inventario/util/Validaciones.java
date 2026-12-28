@@ -6,15 +6,52 @@ import java.nio.charset.StandardCharsets;
 
 public class Validaciones {
 
+    // Máximo para los nombres de productos, categorías y proveedores. Se comprueba al crear y al editar;
+    // un nombre más largo guardado antes se sigue leyendo.
+    public static final int MAX_NOMBRE = 100;
+
     public static String nombreValido(String texto, String campo) {
         if (texto == null || texto.isBlank()) {
             throw new IllegalArgumentException("El " + campo + " no puede estar vacío.");
         }
         String limpio = texto.trim();
+        // Se cuentan caracteres (code points): un emoji cuenta como uno
+        if (limpio.codePointCount(0, limpio.length()) > MAX_NOMBRE) {
+            throw new IllegalArgumentException("El " + campo + " no puede superar los " + MAX_NOMBRE + " caracteres.");
+        }
+        int invisible = primerInvisible(limpio);
+        if (invisible >= 0) {
+            throw new IllegalArgumentException("El " + campo + " tiene un carácter invisible ("
+                    + codigo(invisible) + "). Escríbelo a mano en lugar de pegarlo.");
+        }
         if (!limpio.matches(".*\\p{L}.*")) {
             throw new IllegalArgumentException("El " + campo + " debe contener al menos una letra.");
         }
         return limpio;
+    }
+
+    // Máximo y recorte los pone Movimiento; aquí solo se rechazan los caracteres invisibles
+    public static String descripcionSinInvisibles(String texto) {
+        int invisible = primerInvisible(texto);
+        if (invisible >= 0) {
+            throw new IllegalArgumentException("La descripción tiene un carácter invisible ("
+                    + codigo(invisible) + "). Escríbela a mano en lugar de pegarla.");
+        }
+        return texto;
+    }
+
+    // El primer carácter de control, de formato (U+200B, U+200D, U+202E...) o separador de línea o de
+    // párrafo; -1 si no hay. Con ellos un texto se ve distinto de lo que es. Los emojis compuestos
+    // (unidos con U+200D) también se rechazan; los simples, las tildes y la ñ no.
+    private static int primerInvisible(String texto) {
+        return texto.codePoints().filter(c -> switch (Character.getType(c)) {
+            case Character.CONTROL, Character.FORMAT, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> true;
+            default -> false;
+        }).findFirst().orElse(-1);
+    }
+
+    private static String codigo(int caracter) {
+        return String.format("U+%04X", caracter);
     }
 
     public static String telefonoOpcional(String texto) {

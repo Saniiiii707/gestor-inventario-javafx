@@ -262,6 +262,9 @@ class AuditoriaDAOTest extends BaseTemporal {
     void siLaAuditoriaFallaElCambioSeDeshace() throws SQLException {
         Categoria bebidas = new Categoria("Bebidas");
         categorias.insertar(bebidas, 1);
+        // Otro ADMIN: al único no se lo puede desactivar, falle o no la auditoría
+        usuarios.crear(new Usuario("segundo", Rol.ADMIN), CLAVE, 1);
+        int segundo = numero("SELECT id FROM usuarios WHERE username = 'segundo'");
         ejecutarSql("CREATE TRIGGER falla_auditoria BEFORE INSERT ON auditoria "
                 + "BEGIN SELECT RAISE(ABORT, 'falla a propósito'); END");
 
@@ -273,7 +276,9 @@ class AuditoriaDAOTest extends BaseTemporal {
         assertThrows(RuntimeException.class, () -> categorias.insertar(new Categoria("Limpieza"), 1));
         assertEquals(0, numero("SELECT COUNT(*) FROM categorias WHERE nombre = 'Limpieza'"));
 
-        assertThrows(RuntimeException.class, () -> usuarios.desactivar(1, 1));
+        RuntimeException e = assertThrows(RuntimeException.class, () -> usuarios.desactivar(segundo, 1));
+        assertTrue(String.valueOf(e.getCause()).contains("falla a propósito"), "falla por otra causa: " + e);
+        assertEquals(1, numero("SELECT activo FROM usuarios WHERE id = ?", segundo));
         assertThrows(RuntimeException.class,
                 () -> usuarios.crear(new Usuario("vendedor", Rol.VENDEDOR), CLAVE, 1));
         assertEquals(0, numero("SELECT COUNT(*) FROM usuarios WHERE username = 'vendedor'"));
